@@ -39,7 +39,7 @@ zwrt/
 
 从老的双系统切换到本大分区固件，**不能网页直接升级**（分区布局变化会被 `platform.sh` 拒绝或写错分区）。首次必须：
 
-1. TTL 串口 + TFTP 加载 `*-initramfs.itb` 到 `0x81000000` 纯内存启动；
+1. TTL 串口 + TFTP 加载 `*-initramfs.itb` 到 `0x88000000` 并 `bootm 0x88000000#conf@133` 纯内存启动（对齐上游官方，无需 `saveenv`）；
 2. 先全片备份（尤其原厂 `kernel0` 与只读校准区）；
 3. 在临时系统里 `sysupgrade -n` 写入 `*-sysupgrade.bin`；
 4. 重启后原厂 zxboot 自动直启 `kernel1 #conf@133`，无需改 `bootcmd`。

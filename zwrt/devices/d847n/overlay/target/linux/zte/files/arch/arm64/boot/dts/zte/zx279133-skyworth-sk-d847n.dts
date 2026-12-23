@@ -383,12 +383,6 @@
 
 &pcie1 {
 	status = "okay";
-	/* Opt-in PERST# re-assert before LTSSM_EN for shared SerDes cold-init
-	 * on SK-D847N boards where pcie1 master link fails to train
-	 * ("Device found, but not active"). Enables 242 driver's 3-round retry
-	 * with PERST# re-assert; does not change partition layout or calibration.
-	 */
-	zte,pcie-retrain;
 };
 
 &woe {
