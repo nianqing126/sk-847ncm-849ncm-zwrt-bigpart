@@ -383,6 +383,14 @@
 
 &pcie1 {
 	status = "okay";
+	/* SK-D847N pcie1 (MT7916 master HIF 0x7906) cold-boot shared SerDes
+	 * calibration race: LTSSM can wedge in POLL_ACTIVE/POLL_COMPLIANCE when
+	 * scanned before the endpoint is ready. zte,pcie-retrain adds a 1 ms
+	 * PERST# re-assert in start_link() and opts this port into the 242
+	 * driver's 3-round stop_link/start_link/wait_for_link + pci_scan_child_bus
+	 * re-enumeration (26a493eaf4). Keeps Gen2 speed; no downgrade.
+	 */
+	zte,pcie-retrain;
 };
 
 &woe {
