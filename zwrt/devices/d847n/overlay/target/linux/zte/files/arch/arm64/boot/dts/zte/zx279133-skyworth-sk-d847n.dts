@@ -23,8 +23,9 @@
  *              3x 1GbE internal GE PHYs 0xb..0xd (@ MDIO0 -> SMAC1..3 -> lan2..4)
  *  - Optical:  Multi-protocol XG-PON/GPON/10G-EPON on &pon_i2c (gpio0.7/0.8),
  *              txp-gpios = gpio2.2 (active low), opsd-gpios = gpio2.1 (active low).
- *  - Wi-Fi 6:  MediaTek MT7916AN DBDC over dual 1-lane PCIe (&pcie0 Gen2 +
- *              &pcie1 Gen1) + 32 MiB WOE hardware offload (&woe), RF caldata
+ *  - Wi-Fi 6:  MediaTek MT7916AN DBDC over dual 1-lane PCIe (both &pcie0 and
+ *              &pcie1 pinned to Gen1 via max-link-speed = <1>) + 32 MiB WOE
+ *              hardware offload (&woe), RF caldata
  *              extracted read-only from `wlan` via zte-wlan-caldata.
  *  - USB:      Dual USB 3.1 xHCI (&usb2 @ 0x15008000 and &usb3 @ 0x15010000)
  */
@@ -373,8 +374,19 @@
 	status = "okay";
 };
 
+/* SK-D847N MT7916AN dual-HIF PCIe: pin both ports to Gen1 (2.5 GT/s).
+ * Upstream commit d0df57e626 (unlock PCIe0 Gen2 for ZX279132 G7615) sets
+ * PORT_LOGIC_SPEED_CHANGE when !is_zx279132 && max_link_speed >= 2, which
+ * also pushes ZX279133 boards to Gen2. On SK-D847N the MT7916 primary HIF
+ * (0x7906 on pcie1) fails LTSSM training at Gen2 ("Device found, but not
+ * active"), while Gen1 x1 trains cleanly (verified with 7e5ef9d baseline).
+ * max-link-speed = <1> overrides the dtsi <2> and cancels the Gen2 speed
+ * change / LNKCAP2 Gen2 advertisement, restoring stable Gen1 without
+ * touching the 242 driver patch.
+ */
 &pcie0 {
 	status = "okay";
+	max-link-speed = <1>;
 };
 
 &msi1 {
@@ -383,14 +395,7 @@
 
 &pcie1 {
 	status = "okay";
-	/* SK-D847N pcie1 (MT7916 master HIF 0x7906) cold-boot shared SerDes
-	 * calibration race: LTSSM can wedge in POLL_ACTIVE/POLL_COMPLIANCE when
-	 * scanned before the endpoint is ready. zte,pcie-retrain adds a 1 ms
-	 * PERST# re-assert in start_link() and opts this port into the 242
-	 * driver's 3-round stop_link/start_link/wait_for_link + pci_scan_child_bus
-	 * re-enumeration (26a493eaf4). Keeps Gen2 speed; no downgrade.
-	 */
-	zte,pcie-retrain;
+	max-link-speed = <1>;
 };
 
 &woe {
