@@ -17,13 +17,13 @@ define Device/skyworth_sk-d849n
   DEVICE_DTS := zx279133-skyworth-d849n
   DEVICE_DTS_CONFIG := conf@133
   DEVICE_PACKAGES += \
-\twpad-openssl iw wifi-scripts wireless-regdb \
-\tkmod-mt7915e \
-\tkmod-nft-tproxy kmod-nft-socket kmod-inet-diag kmod-nf-conntrack-netlink \
-\tkmod-tcp-bbr \
-\tkmod-fs-ext4 kmod-fs-vfat kmod-fs-exfat kmod-fs-ntfs3 \
-\tkmod-nls-utf8 kmod-nls-cp437 kmod-nls-iso8859-1 \
-\tkmod-usb-net-rndis kmod-usb-net-cdc-ncm kmod-usb-net-cdc-ether
+	wpad-openssl iw wifi-scripts wireless-regdb \
+	kmod-mt7915e \
+	kmod-nft-tproxy kmod-nft-socket kmod-inet-diag kmod-nf-conntrack-netlink \
+	kmod-tcp-bbr \
+	kmod-fs-ext4 kmod-fs-vfat kmod-fs-exfat kmod-fs-ntfs3 \
+	kmod-nls-utf8 kmod-nls-cp437 kmod-nls-iso8859-1 \
+	kmod-usb-net-rndis kmod-usb-net-cdc-ncm kmod-usb-net-cdc-ether
   SUPPORTED_DEVICES += skyworth,sk-d849n
 endef
 TARGET_DEVICES += skyworth_sk-d849n
