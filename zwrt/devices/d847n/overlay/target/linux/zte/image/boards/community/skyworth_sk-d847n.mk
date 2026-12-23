@@ -14,7 +14,7 @@ define Device/skyworth_sk-d847n
   $(Device/zte-xgpon-onu-zxboot-ubi)
   DEVICE_VENDOR := Skyworth
   DEVICE_MODEL := SK-D847N
-  DEVICE_DTS := zx279133-skyworth-d847n
+  DEVICE_DTS := zx279133-skyworth-sk-d847n
   DEVICE_DTS_CONFIG := conf@133
   DEVICE_PACKAGES += \
 	wpad-openssl iw wifi-scripts wireless-regdb \
