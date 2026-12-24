@@ -107,9 +107,9 @@ jobs:
           echo "=== after ==="
           grep -n 'CONFIG_CMDLINE=' "$F"
           echo "=== diff ==="
-          git -C build/zwrt diff
+          git diff
           echo "=== status ==="
-          git -C build/zwrt status --porcelain
+          git status --porcelain
 
       - name: Select device + 5 built-in apps via .config, then make defconfig
         run: |
