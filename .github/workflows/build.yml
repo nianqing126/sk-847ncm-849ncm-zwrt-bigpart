@@ -7,13 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       zwrt_ref:
-        description: 'ZWRT 基线（latest=next 分支最新 / pinned=锁定稳定版 d3e73022 / 也可填 commit SHA 或分支名）'
+        description: 'ZWRT 基线（pinned=锁定已验证有无线基线 9146f4df50 [默认] / latest=next 最新 / master / 也可填 commit SHA）'
         required: true
-        default: 'latest'
+        default: 'pinned'
         type: choice
         options:
-          - latest
           - pinned
+          - latest
           - master
       custom_ref:
         description: '自定义基线：留空=用上面的下拉选择；填写=优先用它（任意 commit SHA / 分支 / tag）'
@@ -121,7 +121,7 @@ jobs:
         if: steps.sel.outputs.run == 'yes'
         env:
           DEVICE: ${{ matrix.device }}
-          ZWRT_REF: ${{ inputs.custom_ref != '' && inputs.custom_ref || inputs.zwrt_ref || 'latest' }}
+          ZWRT_REF: ${{ inputs.custom_ref != '' && inputs.custom_ref || inputs.zwrt_ref || 'pinned' }}
           FW_VERSION: ${{ steps.ver.outputs.version }}
           CCACHE_DIR: build/zwrt-${{ matrix.device }}/.ccache
         run: |
@@ -140,7 +140,7 @@ jobs:
           DEVICE: ${{ matrix.device }}
           FW_VERSION: ${{ steps.ver.outputs.version }}
           FW_CHANGELOG: ${{ inputs.changelog }}
-          ZWRT_REF: ${{ inputs.custom_ref != '' && inputs.custom_ref || inputs.zwrt_ref || 'latest' }}
+          ZWRT_REF: ${{ inputs.custom_ref != '' && inputs.custom_ref || inputs.zwrt_ref || 'pinned' }}
         run: |
           case "$DEVICE" in d847n) MODEL="SK-D847N";; d849n) MODEL="SK-D849N";; esac
           cat > "out/$DEVICE/VERSION.txt" <<EOF

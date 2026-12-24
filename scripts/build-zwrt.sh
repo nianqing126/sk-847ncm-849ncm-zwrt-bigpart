@@ -17,14 +17,17 @@ OUT_DIR="${OUT_DIR:-$ROOT_DIR/out/$DEVICE}"
 
 ZWRT_REPO="${ZWRT_REPO:-https://github.com/fxfall/ZWRT.git}"
 # ZWRT_REF selects which upstream baseline to build:
-#   latest  -> the current HEAD of the default 'next' branch (default)
-#   pinned  -> the locked, known-good commit below (opt-in, reproducible)
+#   pinned  -> the locked, known-good commit below (DEFAULT, reproducible)
+#   latest  -> the current HEAD of the default 'next' branch
 #   <other> -> any commit SHA / branch / tag you pass explicitly
 # ZWRT_COMMIT is kept as a manual override.
-# Pinned commit is aligned with sk-d849n-cm-zwrt so both models share the
-# same known-good baseline (d3e73022); previously this repo tracked 'next'.
-ZWRT_PINNED_COMMIT="d3e73022c7eadf5e5f6b7bc523175f0337638af0"
-ZWRT_REF="${ZWRT_REF:-latest}"
+# PINNED to 9146f4df50 (next HEAD 2026-12-13): the last known-good baseline
+# before the 12/21-12/23 PCIe/kernel regressions (26a493eaf4, c03e779d33,
+# d0df57e626) that broke SK-D847N pcie1 / MT7916 0x7906 link-up. Both models
+# share this baseline; DTS PCIe nodes stay at upstream default (status okay,
+# no max-link-speed / zte,pcie-gen2-promote / retrain overrides).
+ZWRT_PINNED_COMMIT="9146f4df50e0e2fb030a2a2dbb6a482ae07814ea"
+ZWRT_REF="${ZWRT_REF:-pinned}"
 JOBS="${JOBS:-$(nproc)}"
 
 mkdir -p "$(dirname "$WORK_DIR")" "$OUT_DIR"

@@ -23,10 +23,9 @@
  *              3x 1GbE internal GE PHYs 0xb..0xd (@ MDIO0 -> SMAC1..3 -> lan2..4)
  *  - Optical:  Multi-protocol XG-PON/GPON/10G-EPON on &pon_i2c (gpio0.7/0.8),
  *              txp-gpios = gpio2.2 (active low), opsd-gpios = gpio2.1 (active low).
- *  - Wi-Fi 6:  MediaTek MT7916AN DBDC over dual 1-lane PCIe (both &pcie0 and
- *              &pcie1 safe Gen2: initial L0 at Gen1 then promote to Gen2 via
- *              zte,pcie-gen2-promote) + 32 MiB WOE
- *              hardware offload (&woe), RF caldata
+ *  - Wi-Fi 6:  MediaTek MT7916AN DBDC over dual 1-lane PCIe (pcie0 + pcie1,
+ *              upstream default link training, no custom speed/promote/retrain
+ *              overrides) + 32 MiB WOE hardware offload (&woe), RF caldata
  *              extracted read-only from `wlan` via zte-wlan-caldata.
  *  - USB:      Dual USB 3.1 xHCI (&usb2 @ 0x15008000 and &usb3 @ 0x15010000)
  */
@@ -375,23 +374,13 @@
 	status = "okay";
 };
 
-/* SK-D847N MT7916AN dual-HIF PCIe: safe Gen2 (5 GT/s) via L0-then-promote.
- * Upstream commit d0df57e626 set PORT_LOGIC_SPEED_CHANGE directly at initial
- * PERST#/LTSSM bringup for !is_zx279132 && max_link_speed >= 2, pushing
- * ZX279133 boards straight to Gen2; on SK-D847N the MT7916 primary HIF
- * (0x7906 on pcie1) wedges in POLL_ACTIVE ("Device found, but not active").
- * The ZX279132 G7615 path already solves this by keeping SPEED_CHANGE clear
- * during initial training (enter L0 cleanly at Gen1) and calling
- * zx279132_pcie_promote_link_speed() once L0 is established.
- * 0002-zx279133-pcie-gen2-promote.patch opts ZX279133 ports into that exact
- * safe sequence via zte,pcie-gen2-promote; max-link-speed = <2> then unlocks
- * Gen2 throughput without the Gen2 bringup wedge. Gen1 stability is the
- * fallback (remove the property / set <1>).
- */
+/* PCIe nodes follow upstream default (verified working on 9146f4df50,
+ * 2026-12-13): no max-link-speed / zte,pcie-gen2-promote / retrain overrides.
+ * The 12/21-12/23 upstream PCIe/kernel changes (26a493eaf4, c03e779d33,
+ * d0df57e626) broke pcie1 / MT7916 0x7906 link-up on SK-D847N, so this repo
+ * pins the baseline to 9146f4df50 and keeps PCIe DTS untouched. */
 &pcie0 {
 	status = "okay";
-	max-link-speed = <2>;
-	zte,pcie-gen2-promote;
 };
 
 &msi1 {
@@ -400,8 +389,6 @@
 
 &pcie1 {
 	status = "okay";
-	max-link-speed = <2>;
-	zte,pcie-gen2-promote;
 };
 
 &woe {
