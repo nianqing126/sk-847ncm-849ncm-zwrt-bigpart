@@ -1,5 +1,14 @@
 --- a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch
 +++ b/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch
+@@ -37,7 +37,7 @@
+  # pci_root.c driver but don't support standard ECAM config access.
+ --- /dev/null
+ +++ b/drivers/pci/controller/dwc/pcie-zx279133.c
+-@@ -0,0 +1,1680 @@
++@@ -0,0 +1,1689 @@
+ +// SPDX-License-Identifier: GPL-2.0-only
+ +/*
+ + * PCIe Root Complex and MSI controller driver for ZTE ZX279133 / ZX279132 SoCs
 @@ -194,6 +194,7 @@
  +	bool			is_zx279132;
  +	bool			hw_powered;
