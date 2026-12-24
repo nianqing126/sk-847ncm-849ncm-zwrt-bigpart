@@ -23,6 +23,11 @@ on:
         required: false
         default: '64bd7612a1'
         type: string
+      drop_pcie_bus_safe:
+        description: 'A/B 测试：仅从 CONFIG_CMDLINE 去掉 pci=pcie_bus_safe（其余完全跟随所选基线）'
+        required: false
+        default: false
+        type: boolean
       changelog:
         description: '本次说明（写入 Release 说明）'
         required: false
@@ -89,6 +94,21 @@ jobs:
           fi
           echo "=== Upstream baseline ==="
           git -C build/zwrt log -1 --format='%H %cI %s'
+          git -C build/zwrt status --porcelain
+
+      - name: A/B test — drop ONLY pci=pcie_bus_safe from CONFIG_CMDLINE
+        if: inputs.drop_pcie_bus_safe
+        run: |
+          cd build/zwrt
+          F=target/linux/zte/zx279133/config-7.3
+          echo "=== before ==="
+          grep -n 'CONFIG_CMDLINE=' "$F"
+          sed -i 's/ pci=pcie_bus_safe//' "$F"
+          echo "=== after ==="
+          grep -n 'CONFIG_CMDLINE=' "$F"
+          echo "=== diff ==="
+          git -C build/zwrt diff
+          echo "=== status ==="
           git -C build/zwrt status --porcelain
 
       - name: Select device + 5 built-in apps via .config, then make defconfig
@@ -230,6 +250,8 @@ jobs:
             刷机方式与上游官方一致：`tftpboot 0x88000000 *-initramfs.itb` →
             `bootm 0x88000000#conf@133`，进内存版后 `sysupgrade -n *-squashfs-sysupgrade.bin`。
             首次刷入大分区前务必全片备份，单向不可逆。详见 `docs/`。
+
+            ${{ inputs.drop_pcie_bus_safe && '> ⚠️ **A/B 测试版**：上游源码基线见 BASELINE.txt，仅从 `target/linux/zte/zx279133/config-7.3` 的 `CONFIG_CMDLINE` 去掉 `pci=pcie_bus_safe`，用于验证该内核参数是否为 SK-D847N 固化版 pcie1 `0x7906` 无无线的元凶。除此之外与上游源码完全一致。' || '' }}
 
             ${{ inputs.changelog }}
 
