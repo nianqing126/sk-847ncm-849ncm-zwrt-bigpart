@@ -1,21 +1,26 @@
 name: Build SK-D847N ZWRT (pure upstream + default IP + built-in apps)
 
 # Pure upstream ZWRT build with the absolute minimum customization:
-#   1. clone fxfall/ZWRT (default 'next' HEAD, no patches / no DTS / no overlay
-#      / no caldata / no WOE / no dual-core tuning — everything upstream native)
+#   1. clone fxfall/ZWRT pinned to upstream commit 64bd7612a1 (2026-12-23 06:38),
+#      i.e. the parent of d0df57e626. d0df57e626 unlocked PCIe0 Gen2 / MPS=256B
+#      and added `pci=pcie_bus_safe` to CONFIG_CMDLINE, which makes SK-D847N
+#      pcie1 (MT7916 master HIF 0x7906) chain-training wedge in POLL_ACTIVE
+#      ("Device found, but not active") on squashfs sysupgrade boot.
+#      No patches / no DTS / no overlay / no caldata / no WOE / no dual-core
+#      tuning — everything upstream native at this pinned commit.
 #   2. .config selects only the SK-D847N device + 5 requested built-in apps
 #      (UPnP, IPTV, Mesh, SQM, FlowProxy)
 #   3. a single uci-defaults script sets the default LAN IP to 192.168.10.1/24
 #      (and keeps the DHCPv4 server enabled)
-# Firmware is otherwise byte-for-byte upstream source defaults.
+# Firmware is otherwise byte-for-byte upstream source defaults at 64bd7612a1.
 
 on:
   workflow_dispatch:
     inputs:
       zwrt_ref:
-        description: '上游 ZWRT 基线（留空 = next 分支 HEAD，即源码默认最新）'
+        description: '上游 ZWRT 基线（默认 64bd7612a1 = 回退 d0df57e626 的稳定提交；留空也用该锁定值）'
         required: false
-        default: ''
+        default: '64bd7612a1'
         type: string
       changelog:
         description: '本次说明（写入 Release 说明）'
@@ -72,7 +77,7 @@ jobs:
 
       - name: Clone upstream fxfall/ZWRT (zero local modifications)
         env:
-          ZWRT_REF: ${{ inputs.zwrt_ref }}
+          ZWRT_REF: ${{ inputs.zwrt_ref || '64bd7612a1' }}
         run: |
           mkdir -p build
           git clone https://github.com/fxfall/ZWRT.git build/zwrt
@@ -189,7 +194,8 @@ jobs:
           body: |
             ## 纯上游源码默认固件（仅默认 IP + 5 内置插件）
 
-            直接 clone `fxfall/ZWRT`，仅：
+            直接 clone `fxfall/ZWRT` 并锁定上游提交 `64bd7612a1`（回退 `d0df57e626`，
+            避开 `pci=pcie_bus_safe` / PCIe0 Gen2 导致的固化版 pcie1 `0x7906` 链路训练卡死），仅：
             - `.config` 选中 `skyworth_sk-d847n` 与 5 个内置插件（UPnP / IPTV / Mesh / SQM / FlowProxy）
             - 一个 `uci-defaults` 脚本把默认 LAN IP 设为 `192.168.10.1/24` 并保持 DHCPv4 server 开启
 
