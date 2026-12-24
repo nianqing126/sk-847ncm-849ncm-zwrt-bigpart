@@ -1,24 +1,27 @@
 name: Build SK-D847N ZWRT (pure upstream + default IP + built-in apps)
 
 # Pure upstream ZWRT build with the absolute minimum customization:
-#   1. clone fxfall/ZWRT following upstream HEAD by default (latest source).
-#      For the known-good baseline verified on real hardware, pass zwrt_ref=64bd7612a1
-#      (parent of d0df57e626; see docs/已知可用版本.md and tag known-good-64bd7612a1).
+#   1. clone fxfall/ZWRT pinned to upstream commit 64bd7612a1 (parent of
+#      d0df57e626) — the known-good baseline verified on real hardware
+#      (see docs/已知可用版本.md and tag known-good-64bd7612a1).
 #      No patches / no DTS / no overlay / no caldata / no WOE / no dual-core
-#      tuning — everything upstream native.
+#      tuning — everything upstream native at this pinned commit.
 #   2. .config selects only the SK-D847N device + 5 requested built-in apps
 #      (UPnP, IPTV, Mesh, SQM, FlowProxy)
 #   3. a single uci-defaults script sets the default LAN IP to 192.168.10.1/24
 #      (and keeps the DHCPv4 server enabled)
+#   4. build date/time is embedded into /etc/openwrt_release & /usr/lib/os-release
+#      so LuCI "Firmware Version" shows when the firmware was built; Release tag
+#      likewise defaults to the build timestamp (vYYYYMMDD-HHMM).
 # Firmware is otherwise byte-for-byte upstream source defaults.
 
 on:
   workflow_dispatch:
     inputs:
       zwrt_ref:
-        description: '上游 ZWRT 基线（留空=跟随最新源码 HEAD；已知可用稳定版填 64bd7612a1）'
+        description: '上游 ZWRT 基线（默认 64bd7612a1 = 实机验证可用；留空也用该锁定值）'
         required: false
-        default: ''
+        default: '64bd7612a1'
         type: string
       changelog:
         description: '本次说明（写入 Release 说明）'
@@ -31,6 +34,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.customize.outputs.version }}
     env:
       CCACHE_COMPILERCHECK: content
       CCACHE_SLOPPINESS: file_macro,locale,time_macros
@@ -75,7 +80,7 @@ jobs:
 
       - name: Clone upstream fxfall/ZWRT (zero local modifications)
         env:
-          ZWRT_REF: ${{ inputs.zwrt_ref }}
+          ZWRT_REF: ${{ inputs.zwrt_ref || '64bd7612a1' }}
         run: |
           mkdir -p build
           git clone https://github.com/fxfall/ZWRT.git build/zwrt
@@ -127,16 +132,32 @@ jobs:
           echo "=== Selected 5 apps ==="
           grep -E '^CONFIG_PACKAGE_(luci-app-upnp|luci-app-zte-iptv|luci-app-zte-mesh|luci-app-zte-sqm|luci-app-flowproxy)=y' .config
 
-      - name: Apply the ONLY customization (default LAN IP 192.168.10.1)
+      - name: Apply customizations (default IP + LuCI build date)
+        id: customize
         run: |
           cd build/zwrt
+          # 1) Default LAN IP 192.168.10.1/24 + DHCPv4 server
           mkdir -p package/base-files/files/etc/uci-defaults
           cp "${GITHUB_WORKSPACE}/files/99-zz-default-network" \
              package/base-files/files/etc/uci-defaults/99-zz-default-network
           chmod +x package/base-files/files/etc/uci-defaults/99-zz-default-network
-          echo "=== Customization diff (should be ONLY the default-IP script) ==="
+
+          # 2) Embed build date/time so LuCI "Firmware Version" page shows it.
+          #    Release tag uses the same timestamp (vYYYYMMDD-HHMM, Asia/Shanghai).
+          VER="v$(TZ=Asia/Shanghai date '+%Y%m%d-%H%M')"
+          STAMP="$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M') CST"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          LABEL="Build ${STAMP}"
+          sed -i "s|^\(DISTRIB_DESCRIPTION='.*\)'\$|\1 (${LABEL})'|" \
+             package/base-files/files/etc/openwrt_release
+          sed -i "s|^\(OPENWRT_RELEASE=.*\)\"\$|\1 (${LABEL})\"|" \
+             package/base-files/files/usr/lib/os-release
+          echo "=== Build label: ${LABEL} / Release: ${VER} ==="
+          grep DISTRIB_DESCRIPTION package/base-files/files/etc/openwrt_release
+          grep OPENWRT_RELEASE package/base-files/files/usr/lib/os-release
+          echo "=== Customization diff ==="
           git status --porcelain
-          echo "=== Script ==="
+          echo "=== Default-IP script ==="
           cat package/base-files/files/etc/uci-defaults/99-zz-default-network
 
       - name: Build firmware
@@ -175,7 +196,8 @@ jobs:
       - name: Resolve version
         id: ver
         run: |
-          V="v$(TZ=Asia/Shanghai date '+%Y%m%d-%H%M')"
+          # Reuse the exact build timestamp embedded in the firmware (LuCI page)
+          V="${{ needs.build.outputs.version }}"
           echo "version=$V" >> "$GITHUB_OUTPUT"
 
       - name: Download artifacts
@@ -190,16 +212,20 @@ jobs:
           tag_name: ${{ steps.ver.outputs.version }}
           name: SK-D847N 纯源码固件 ${{ steps.ver.outputs.version }}
           body: |
-            ## 纯上游源码默认固件（仅默认 IP + 5 内置插件）
+            ## 纯上游源码默认固件（默认 IP + 编译日期 + 5 内置插件）
 
-            直接 clone `fxfall/ZWRT` 并跟随上游源码（实际基线见 BASELINE.txt；
-            已验证可用版本为 `64bd7612a1`，见 `docs/已知可用版本.md`），仅：
+            直接 clone `fxfall/ZWRT` 并锁定实机验证可用提交 `64bd7612a1`（`d0df57e626` 父提交；
+            实际基线见 BASELINE.txt，见 `docs/已知可用版本.md`），仅 4 项最小自定义：
             - `.config` 选中 `skyworth_sk-d847n` 与 5 个内置插件（UPnP / IPTV / Mesh / SQM / FlowProxy）
             - 一个 `uci-defaults` 脚本把默认 LAN IP 设为 `192.168.10.1/24` 并保持 DHCPv4 server 开启
+            - 在 `/etc/openwrt_release` 与 `/usr/lib/os-release` 注入编译日期时间，LuCI「固件版本」页可见
+            - Release 版本号取编译时间（`vYYYYMMDD-HHMM`，与 LuCI 页显示一致）
 
             **未应用任何 patch / DTS / overlay / caldata / WOE / 双核优化自定义**，
             无线加速（WOE 0-CPU offload + HW BA Reorder）、分区布局（196M `zxboot-ubi`）、
             驱动与校准完全跟随上游源码默认。
+
+            刷机后如首次启动无无线，断电 1–2 分钟再上电即可（见 `docs/首次刷入大分区固件.md` 第 7 节）。
 
             刷机方式与上游官方一致：`tftpboot 0x88000000 *-initramfs.itb` →
             `bootm 0x88000000#conf@133`，进内存版后 `sysupgrade -n *-squashfs-sysupgrade.bin`。
