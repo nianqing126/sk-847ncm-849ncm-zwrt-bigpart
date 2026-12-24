@@ -153,7 +153,7 @@ jobs:
           Kernel    : Linux 7.3
           Target    : zte/zx279133 ($MODEL)
           Partition : 196 MiB big-partition (zxboot-ubi, stock OEM cleared)
-          Features  : WOE/WED offload, IPTV, SQM, UPnP, dual-core IRQ/RPS tuning
+          Features  : WOE/WED offload (upstream native), IPTV, SQM, UPnP
           ZWRT Base : $(grep '^ZWRT_COMMIT=' out/$DEVICE/BASELINE.txt | cut -d= -f2 | cut -c1-12) ($ZWRT_REF)
           EOF
           cp "out/$DEVICE/VERSION.txt" "out/$DEVICE/CHANGELOG.txt"
@@ -228,9 +228,8 @@ jobs:
             - **首次刷入必须 TTL + TFTP 内存版 `initramfs.itb` 启动后 `sysupgrade -n`**，不能直接网页从双系统切换
 
             ### 内置功能
-            - WOE/WED 无线硬件卸载（mt7915e 0-CPU offload，#297 Reorder 跟随上游全开）
+            - WOE/WED 无线硬件卸载（完全跟随上游原生 200 补丁，零自定义干预）
             - IPTV / 智能 SQM / UPnP（nftables 版）/ Mesh / FlowProxy
-            - 双核 IRQ 亲和性 + RPS / Packet Steering 调优
 
             ### 校验
             各文件 SHA256 见附件 SHA256SUMS。
