@@ -1,0 +1,24 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Only customization on top of pure upstream ZWRT: default LAN IP for SK-D847N.
+# Upstream 99-zte-onu-network sets 192.168.1.1; this "99-zz-" script runs after
+# it and overrides the LAN address to 192.168.10.1/24 and ensures the DHCPv4
+# server is enabled (upstream board.json has no "network" section, so odhcpd
+# otherwise writes dhcpv4=disabled and clients cannot obtain an address).
+. /lib/functions/system.sh
+
+case "$(board_name)" in
+skyworth,sk-d847n) ;;
+*) exit 0 ;;
+esac
+
+[ "$(uci -q get network.lan.proto)" = "static" ] || exit 0
+
+uci -q set network.lan.ipaddr='192.168.10.1'
+uci -q set network.lan.netmask='255.255.255.0'
+uci -q set dhcp.lan.dhcpv4='server'
+uci -q delete dhcp.lan.ignore
+
+uci -q commit network
+uci -q commit dhcp
+exit 0
