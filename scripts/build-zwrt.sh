@@ -21,12 +21,11 @@ ZWRT_REPO="${ZWRT_REPO:-https://github.com/fxfall/ZWRT.git}"
 #   latest  -> the current HEAD of the default 'next' branch
 #   <other> -> any commit SHA / branch / tag you pass explicitly
 # ZWRT_COMMIT is kept as a manual override.
-# PINNED to 9146f4df50 (next HEAD 2026-12-13): the last known-good baseline
-# before the 12/21-12/23 PCIe/kernel regressions (26a493eaf4, c03e779d33,
-# d0df57e626) that broke SK-D847N pcie1 / MT7916 0x7906 link-up. Both models
-# share this baseline; DTS PCIe nodes stay at upstream default (status okay,
-# no max-link-speed / zte,pcie-gen2-promote / retrain overrides).
-ZWRT_PINNED_COMMIT="9146f4df50e0e2fb030a2a2dbb6a482ae07814ea"
+# PINNED to 693c4db2 (next HEAD 2026-12-24 09:35): the exact baseline of
+# SK-D847N v20261224-1052 (verified working Wi-Fi). d847n DTS is byte-identical
+# to that working 1052 DTS except for the 196M big-partition table (+ubi-concat),
+# so this is a single-variable isolation build: only the partition layout differs.
+ZWRT_PINNED_COMMIT="693c4db2e09a88642a373d216be51070b11551af"
 ZWRT_REF="${ZWRT_REF:-pinned}"
 JOBS="${JOBS:-$(nproc)}"
 

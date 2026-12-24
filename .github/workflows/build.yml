@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       zwrt_ref:
-        description: 'ZWRT 基线（pinned=锁定已验证有无线基线 9146f4df50 [默认] / latest=next 最新 / master / 也可填 commit SHA）'
+        description: 'ZWRT 基线（pinned=锁定已验证有无线基线 693c4db2 [默认，与 1052 一致] / latest=next 最新 / master / 也可填 commit SHA）'
         required: true
         default: 'pinned'
         type: choice
