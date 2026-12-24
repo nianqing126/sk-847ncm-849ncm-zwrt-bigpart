@@ -24,7 +24,8 @@
  *  - Optical:  Multi-protocol XG-PON/GPON/10G-EPON on &pon_i2c (gpio0.7/0.8),
  *              txp-gpios = gpio2.2 (active low), opsd-gpios = gpio2.1 (active low).
  *  - Wi-Fi 6:  MediaTek MT7916AN DBDC over dual 1-lane PCIe (both &pcie0 and
- *              &pcie1 pinned to Gen1 via max-link-speed = <1>) + 32 MiB WOE
+ *              &pcie1 safe Gen2: initial L0 at Gen1 then promote to Gen2 via
+ *              zte,pcie-gen2-promote) + 32 MiB WOE
  *              hardware offload (&woe), RF caldata
  *              extracted read-only from `wlan` via zte-wlan-caldata.
  *  - USB:      Dual USB 3.1 xHCI (&usb2 @ 0x15008000 and &usb3 @ 0x15010000)
@@ -374,19 +375,23 @@
 	status = "okay";
 };
 
-/* SK-D847N MT7916AN dual-HIF PCIe: pin both ports to Gen1 (2.5 GT/s).
- * Upstream commit d0df57e626 (unlock PCIe0 Gen2 for ZX279132 G7615) sets
- * PORT_LOGIC_SPEED_CHANGE when !is_zx279132 && max_link_speed >= 2, which
- * also pushes ZX279133 boards to Gen2. On SK-D847N the MT7916 primary HIF
- * (0x7906 on pcie1) fails LTSSM training at Gen2 ("Device found, but not
- * active"), while Gen1 x1 trains cleanly (verified with 7e5ef9d baseline).
- * max-link-speed = <1> overrides the dtsi <2> and cancels the Gen2 speed
- * change / LNKCAP2 Gen2 advertisement, restoring stable Gen1 without
- * touching the 242 driver patch.
+/* SK-D847N MT7916AN dual-HIF PCIe: safe Gen2 (5 GT/s) via L0-then-promote.
+ * Upstream commit d0df57e626 set PORT_LOGIC_SPEED_CHANGE directly at initial
+ * PERST#/LTSSM bringup for !is_zx279132 && max_link_speed >= 2, pushing
+ * ZX279133 boards straight to Gen2; on SK-D847N the MT7916 primary HIF
+ * (0x7906 on pcie1) wedges in POLL_ACTIVE ("Device found, but not active").
+ * The ZX279132 G7615 path already solves this by keeping SPEED_CHANGE clear
+ * during initial training (enter L0 cleanly at Gen1) and calling
+ * zx279132_pcie_promote_link_speed() once L0 is established.
+ * 0002-zx279133-pcie-gen2-promote.patch opts ZX279133 ports into that exact
+ * safe sequence via zte,pcie-gen2-promote; max-link-speed = <2> then unlocks
+ * Gen2 throughput without the Gen2 bringup wedge. Gen1 stability is the
+ * fallback (remove the property / set <1>).
  */
 &pcie0 {
 	status = "okay";
-	max-link-speed = <1>;
+	max-link-speed = <2>;
+	zte,pcie-gen2-promote;
 };
 
 &msi1 {
@@ -395,7 +400,8 @@
 
 &pcie1 {
 	status = "okay";
-	max-link-speed = <1>;
+	max-link-speed = <2>;
+	zte,pcie-gen2-promote;
 };
 
 &woe {
