@@ -28,6 +28,11 @@ on:
         required: false
         default: false
         type: boolean
+      enable_zte_oc:
+        description: '内置 NPU/CCI/NPPT 超频界面 luci-app-zte-oc（默认关闭超频，需在 LuCI 手动开启）'
+        required: false
+        default: false
+        type: boolean
       changelog:
         description: '本次说明（写入 Release 说明）'
         required: false
@@ -149,11 +154,14 @@ jobs:
           CONFIG_CCACHE=y
           EOF_CFG
           sed -i 's/^[[:space:]]*//' .config
+          if [ "${{ inputs.enable_zte_oc }}" = "true" ]; then
+            echo "CONFIG_PACKAGE_luci-app-zte-oc=y" >> .config
+          fi
           make defconfig
           echo "=== Selected target/device ==="
           grep -E '^CONFIG_TARGET_zte(_zx279133|_zx279133_DEVICE_skyworth_sk-d847n)?=y' .config
-          echo "=== Selected 5 apps ==="
-          grep -E '^CONFIG_PACKAGE_(luci-app-upnp|luci-app-zte-iptv|luci-app-zte-mesh|luci-app-zte-sqm|luci-app-flowproxy)=y' .config
+          echo "=== Selected apps ==="
+          grep -E '^CONFIG_PACKAGE_(luci-app-upnp|luci-app-zte-iptv|luci-app-zte-mesh|luci-app-zte-sqm|luci-app-flowproxy|luci-app-zte-oc)=y' .config
 
       - name: Apply customizations (default IP + LuCI build date)
         id: customize
@@ -170,6 +178,8 @@ jobs:
           VER="v$(TZ=Asia/Shanghai date '+%Y%m%d-%H%M')"
           if [ "${{ inputs.drop_pcie_bus_safe }}" = "true" ]; then
             VER="${VER}-nopcie"
+          elif [ "${{ inputs.enable_zte_oc }}" = "true" ]; then
+            VER="${VER}-oc"
           fi
           STAMP="$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M') CST"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
@@ -238,9 +248,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.version }}
-          name: SK-D847N ${{ inputs.drop_pcie_bus_safe && '【A/B 去 pci=pcie_bus_safe】' || (steps.clone.outputs.ref == '64bd7612a1' && '【已验证可用基线】' || '【最新源码原版】') }} ${{ steps.ver.outputs.version }}
+          name: SK-D847N ${{ inputs.drop_pcie_bus_safe && '【A/B 去 pci=pcie_bus_safe】' || (steps.clone.outputs.ref == '64bd7612a1' && '【已验证可用基线】' || '【最新源码原版】') }}${{ inputs.enable_zte_oc && '【含 NPU 超频】' || '' }} ${{ steps.ver.outputs.version }}
           body: |
-            ## ${{ inputs.drop_pcie_bus_safe && 'A/B 测试版：最新源码 − 仅去掉 pci=pcie_bus_safe' || (steps.clone.outputs.ref == '64bd7612a1' && '已验证可用基线（锁定 64bd7612a1）' || '最新源码原版（未改任何 PCIe 参数）') }}
+            ## ${{ inputs.drop_pcie_bus_safe && 'A/B 测试版：最新源码 − 仅去掉 pci=pcie_bus_safe' || (steps.clone.outputs.ref == '64bd7612a1' && '已验证可用基线（锁定 64bd7612a1）' || '最新源码原版（未改任何 PCIe 参数）') }}${{ inputs.enable_zte_oc && ' + 内置 NPU/CCI/NPPT 超频界面' || '' }}
 
             实际基线：`fxfall/ZWRT` @ `${{ steps.clone.outputs.short }}`（完整 SHA 见 BASELINE.txt）。
             默认 IP + 编译日期 + 5 内置插件，仅 4 项最小自定义：
