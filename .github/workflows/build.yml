@@ -190,17 +190,19 @@ jobs:
           ccache -s || true
 
       - name: Collect firmware
+        env:
+          VER: ${{ steps.customize.outputs.version }}
         run: |
           mkdir -p out
           BIN="build/zwrt/bin/targets/zte/zx279133"
           echo "=== Available images ==="
           ls -lh "$BIN"/*skyworth_sk-d847n* 2>/dev/null || true
-          cp "$(find "$BIN" -maxdepth 1 -type f -name '*skyworth_sk-d847n*initramfs.itb' | head -n1)" out/sk-d847n-initramfs.itb
-          cp "$(find "$BIN" -maxdepth 1 -type f -name '*skyworth_sk-d847n*squashfs-sysupgrade.bin' | head -n1)" out/sk-d847n-sysupgrade.bin
-          cp "$(find "$BIN" -maxdepth 1 -type f -name '*.manifest' | head -n1)" out/sk-d847n.manifest
+          cp "$(find "$BIN" -maxdepth 1 -type f -name '*skyworth_sk-d847n*initramfs.itb' | head -n1)" "out/sk-d847n-${VER}-initramfs.itb"
+          cp "$(find "$BIN" -maxdepth 1 -type f -name '*skyworth_sk-d847n*squashfs-sysupgrade.bin' | head -n1)" "out/sk-d847n-${VER}-sysupgrade.bin"
+          cp "$(find "$BIN" -maxdepth 1 -type f -name '*.manifest' | head -n1)" "out/sk-d847n-${VER}.manifest"
           git -C build/zwrt log -1 --format='ZWRT_COMMIT=%H%nZWRT_DATE=%cI%nZWRT_SUBJECT=%s' > out/BASELINE.txt
           cd out
-          sha256sum sk-d847n-initramfs.itb sk-d847n-sysupgrade.bin sk-d847n.manifest > SHA256SUMS
+          sha256sum "sk-d847n-${VER}-initramfs.itb" "sk-d847n-${VER}-sysupgrade.bin" "sk-d847n-${VER}.manifest" > SHA256SUMS
           ls -lh
 
       - name: Upload artifacts
@@ -247,8 +249,8 @@ jobs:
 
             刷机后如首次启动无无线，断电 1–2 分钟再上电即可（见 `docs/首次刷入大分区固件.md` 第 7 节）。
 
-            刷机方式与上游官方一致：`tftpboot 0x88000000 *-initramfs.itb` →
-            `bootm 0x88000000#conf@133`，进内存版后 `sysupgrade -n *-squashfs-sysupgrade.bin`。
+            刷机方式与上游官方一致：`tftpboot 0x88000000 sk-d847n-*-initramfs.itb` →
+            `bootm 0x88000000#conf@133`，进内存版后 `sysupgrade -n sk-d847n-*-sysupgrade.bin`。
             首次刷入大分区前务必全片备份，单向不可逆。详见 `docs/`。
 
             ${{ inputs.drop_pcie_bus_safe && '> ⚠️ **A/B 测试版**：上游源码基线见 BASELINE.txt，仅从 `target/linux/zte/zx279133/config-7.3` 的 `CONFIG_CMDLINE` 去掉 `pci=pcie_bus_safe`，用于验证该内核参数是否为 SK-D847N 固化版 pcie1 `0x7906` 无无线的元凶。除此之外与上游源码完全一致。' || '' }}
