@@ -84,6 +84,7 @@ jobs:
             zwrt-dl-
 
       - name: Clone upstream fxfall/ZWRT (zero local modifications)
+        id: clone
         env:
           ZWRT_REF: ${{ inputs.zwrt_ref || '64bd7612a1' }}
         run: |
@@ -95,6 +96,8 @@ jobs:
           echo "=== Upstream baseline ==="
           git -C build/zwrt log -1 --format='%H %cI %s'
           git -C build/zwrt status --porcelain
+          echo "short=$(git -C build/zwrt rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "ref=${ZWRT_REF:-64bd7612a1}" >> "$GITHUB_OUTPUT"
 
       - name: A/B test — drop ONLY pci=pcie_bus_safe from CONFIG_CMDLINE
         if: inputs.drop_pcie_bus_safe
@@ -165,6 +168,9 @@ jobs:
           # 2) Embed build date/time so LuCI "Firmware Version" page shows it.
           #    Release tag uses the same timestamp (vYYYYMMDD-HHMM, Asia/Shanghai).
           VER="v$(TZ=Asia/Shanghai date '+%Y%m%d-%H%M')"
+          if [ "${{ inputs.drop_pcie_bus_safe }}" = "true" ]; then
+            VER="${VER}-nopcie"
+          fi
           STAMP="$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M') CST"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           LABEL="Build ${STAMP}"
@@ -232,12 +238,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.version }}
-          name: SK-D847N 纯源码固件 ${{ steps.ver.outputs.version }}
+          name: SK-D847N ${{ inputs.drop_pcie_bus_safe && '【A/B 去 pci=pcie_bus_safe】' || (steps.clone.outputs.ref == '64bd7612a1' && '【已验证可用基线】' || '【最新源码原版】') }} ${{ steps.ver.outputs.version }}
           body: |
-            ## 纯上游源码默认固件（默认 IP + 编译日期 + 5 内置插件）
+            ## ${{ inputs.drop_pcie_bus_safe && 'A/B 测试版：最新源码 − 仅去掉 pci=pcie_bus_safe' || (steps.clone.outputs.ref == '64bd7612a1' && '已验证可用基线（锁定 64bd7612a1）' || '最新源码原版（未改任何 PCIe 参数）') }}
 
-            直接 clone `fxfall/ZWRT` 并锁定实机验证可用提交 `64bd7612a1`（`d0df57e626` 父提交；
-            实际基线见 BASELINE.txt，见 `docs/已知可用版本.md`），仅 4 项最小自定义：
+            实际基线：`fxfall/ZWRT` @ `${{ steps.clone.outputs.short }}`（完整 SHA 见 BASELINE.txt）。
+            默认 IP + 编译日期 + 5 内置插件，仅 4 项最小自定义：
             - `.config` 选中 `skyworth_sk-d847n` 与 5 个内置插件（UPnP / IPTV / Mesh / SQM / FlowProxy）
             - 一个 `uci-defaults` 脚本把默认 LAN IP 设为 `192.168.10.1/24` 并保持 DHCPv4 server 开启
             - 在 `/etc/openwrt_release` 与 `/usr/lib/os-release` 注入编译日期时间，LuCI「固件版本」页可见
