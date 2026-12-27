@@ -1,0 +1,24 @@
+From: ZWRT Project <dev@zwrt.local>
+Subject: [PATCH] arm64: dts: zte: sk-d847n: fix MT7916 pcie1 POLL_ACTIVE under OEM zxboot
+
+--- a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d847n.dts
++++ b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d847n.dts
+@@ -389,6 +389,8 @@
+ };
+ 
+ &pcie0 {
++	max-link-speed = <1>;
++	zte,pcie-settle-ms = <5000>;
+ 	status = "okay";
+ };
+ 
+@@ -397,6 +399,9 @@
+ };
+ 
+ &pcie1 {
++	max-link-speed = <1>;
++	zte,pcie-init-first;
++	zte,pcie-retrain;
+ 	status = "okay";
+ };
+ 

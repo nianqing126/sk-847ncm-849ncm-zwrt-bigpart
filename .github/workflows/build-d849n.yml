@@ -1,0 +1,301 @@
+name: Build SK-D849N-CM ZWRT (196M bigpart, pure upstream)
+
+# Skyworth SK-D849N-CM dedicated workflow. Fully isolated from SK-D847N-CM:
+#   - own schedule (05:00 CST), own cache namespace, own Release tag prefix
+#   - own default-IP script: files/d849n/99-zz-default-network
+#   - own patches directory: zwrt/devices/d849n/patches/ (empty by default)
+#   - no reference to d847n customizations, no shared mutable build inputs
+#
+# d849n board DTS/mk are derived verbatim from UPSTREAM (unmodified)
+# zx279133-skyworth-sk-d847n.dts / skyworth_sk-d847n.mk, changing ONLY
+# model / compatible / device name. Zero PCIe / WOE / caldata customization.
+
+on:
+  schedule:
+    - cron: '0 21 * * *'   # 北京 05:00 → SK-D849N-CM
+  workflow_dispatch:
+    inputs:
+      zwrt_ref:
+        description: '上游 ZWRT 基线（默认 latest=next 最新；也可填已验证 commit）'
+        required: false
+        default: 'latest'
+        type: string
+      drop_pcie_bus_safe:
+        description: 'A/B 测试：仅从 CONFIG_CMDLINE 去掉 pci=pcie_bus_safe'
+        required: false
+        default: false
+        type: boolean
+      enable_zte_oc:
+        description: '内置 NPU/CCI/NPPT 超频界面 luci-app-zte-oc（默认关闭超频）'
+        required: false
+        default: false
+        type: boolean
+      changelog:
+        description: '本次说明（写入 Release 说明）'
+        required: false
+        default: '每日跟随最新源码：纯上游默认 + 默认 IP + 内置 UPnP/IPTV/Mesh/SQM/FlowProxy'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.customize.outputs.version }}
+      ref: ${{ steps.clone.outputs.ref }}
+      short: ${{ steps.clone.outputs.short }}
+    env:
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: file_macro,locale,time_macros
+      CCACHE_MAXSIZE: 4G
+      CCACHE_DIR: build/.ccache
+    steps:
+      - name: Checkout this repo (for d849n-only files)
+        uses: actions/checkout@v4
+
+      - name: Resolve baseline (d849n only)
+        id: target
+        run: |
+          REF="${{ inputs.zwrt_ref || 'latest' }}"
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "==> device=d849n, ref=${REF}"
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force || true
+          df -h
+
+      - name: Install OpenWrt/ZWRT build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            build-essential bzip2 ccache cmake cpio curl device-tree-compiler \
+            ecj fastjar flex gawk gettext gcc-multilib g++-multilib git gperf \
+            haveged help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev \
+            libglib2.0-dev libgmp3-dev libltdl libmpc-dev libmpfr-dev \
+            libncurses-dev libpython3-dev libreadline-dev libssl-dev libtool \
+            lrzsz msmtp nano ninja-build p7zip p7zip-full patch pkgconf \
+            python3 python3-pip python3-ply python3-docutils python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
+            uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
+
+      - name: Cache downloads & ccache (d849n namespace)
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/dl
+            build/.ccache
+          key: zwrt-d849n-${{ hashFiles('.github/workflows/build-d849n.yml', 'files/d849n/**', 'zwrt/devices/d849n/**') }}-${{ github.run_id }}
+          restore-keys: |
+            zwrt-d849n-${{ hashFiles('.github/workflows/build-d849n.yml', 'files/d849n/**', 'zwrt/devices/d849n/**') }}-
+            zwrt-d849n-
+
+      - name: Clone upstream fxfall/ZWRT (zero local modifications)
+        id: clone
+        env:
+          ZWRT_REF: ${{ steps.target.outputs.ref }}
+        run: |
+          mkdir -p build
+          git clone https://github.com/fxfall/ZWRT.git build/zwrt
+          if [ "$ZWRT_REF" = "latest" ] || [ "$ZWRT_REF" = "next" ]; then
+            git -C build/zwrt checkout -f origin/next
+          elif [ -n "$ZWRT_REF" ]; then
+            git -C build/zwrt checkout -f "$ZWRT_REF"
+          fi
+          echo "=== Upstream baseline ==="
+          git -C build/zwrt log -1 --format='%H %cI %s'
+          echo "short=$(git -C build/zwrt rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "ref=${ZWRT_REF:-latest}" >> "$GITHUB_OUTPUT"
+
+      - name: A/B test — drop ONLY pci=pcie_bus_safe from CONFIG_CMDLINE
+        if: inputs.drop_pcie_bus_safe
+        run: |
+          cd build/zwrt
+          F=target/linux/zte/zx279133/config-7.3
+          echo "=== before ==="
+          grep -n 'CONFIG_CMDLINE=' "$F"
+          sed -i 's/ pci=pcie_bus_safe//' "$F"
+          echo "=== after ==="
+          grep -n 'CONFIG_CMDLINE=' "$F"
+
+      - name: Derive SK-D849N (CM) board DTS + mk from UPSTREAM D847N
+        run: |
+          cd build/zwrt
+          DTS_DIR=target/linux/zte/files/arch/arm64/boot/dts/zte
+          BOARD_DIR=target/linux/zte/image/boards/community
+          # Both boards are hardware-identical (ZX279133 + MT7916AN + 196 MiB
+          # zxboot-ubi). Derive d849n board support verbatim from UPSTREAM's
+          # latest d847n, changing ONLY model / compatible / device name.
+          sed -e 's/Skyworth SK-D847N/Skyworth SK-D849N/g' \
+              -e 's/skyworth,sk-d847n/skyworth,sk-d849n/g' \
+              "$DTS_DIR/zx279133-skyworth-sk-d847n.dts" \
+              > "$DTS_DIR/zx279133-skyworth-sk-d849n.dts"
+          sed -e 's/skyworth_sk-d847n/skyworth_sk-d849n/g' \
+              -e 's/zx279133-skyworth-sk-d847n/zx279133-skyworth-sk-d849n/g' \
+              -e 's/SK-D847N/SK-D849N/g' \
+              -e 's/skyworth,sk-d847n/skyworth,sk-d849n/g' \
+              "$BOARD_DIR/skyworth_sk-d847n.mk" \
+              > "$BOARD_DIR/skyworth_sk-d849n.mk"
+          echo "=== d849n DTS diff vs upstream d847n ==="
+          diff -u "$DTS_DIR/zx279133-skyworth-sk-d847n.dts" "$DTS_DIR/zx279133-skyworth-sk-d849n.dts" || true
+          echo "=== status ==="
+          git status --porcelain
+
+      - name: Apply d849n-only patches (if any)
+        run: |
+          cd build/zwrt
+          shopt -s nullglob
+          PATCHES=("${GITHUB_WORKSPACE}"/zwrt/devices/d849n/patches/*.patch)
+          if [ "${#PATCHES[@]}" -eq 0 ]; then
+            echo "=== no d849n source-level patches (pure upstream) ==="
+          else
+            for p in "${PATCHES[@]}"; do
+              echo "    applying $(basename "$p")"
+              git apply "$p"
+            done
+          fi
+          KPATCHES=("${GITHUB_WORKSPACE}"/zwrt/devices/d849n/patches/kernel-7.3/*.patch)
+          for p in "${KPATCHES[@]}"; do
+            echo "    installing kernel patch $(basename "$p")"
+            cp "$p" target/linux/zte/patches-7.3/
+          done
+
+      - name: Select d849n + 5 built-in apps via .config, then make defconfig
+        env:
+          ENABLE_OC: ${{ inputs.enable_zte_oc }}
+        run: |
+          cd build/zwrt
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          cat > .config <<EOF_CFG
+          CONFIG_TARGET_zte=y
+          CONFIG_TARGET_zte_zx279133=y
+          CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk-d849n=y
+
+          # UPnP
+          CONFIG_PACKAGE_luci-app-upnp=y
+          CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
+          CONFIG_PACKAGE_miniupnpd-nftables=y
+
+          # IPTV
+          CONFIG_PACKAGE_luci-app-zte-iptv=y
+          CONFIG_PACKAGE_zte-iptv-omcproxy=y
+          CONFIG_PACKAGE_zte-iptv-msd=y
+
+          # Mesh
+          CONFIG_PACKAGE_luci-app-zte-mesh=y
+
+          # SQM (NPU intelligent SQM)
+          CONFIG_PACKAGE_luci-app-zte-sqm=y
+          CONFIG_PACKAGE_luci-i18n-zte-sqm-zh-cn=y
+
+          # FlowProxy
+          CONFIG_PACKAGE_luci-app-flowproxy=y
+
+          # ccache build cache
+          CONFIG_DEVEL=y
+          CONFIG_CCACHE=y
+          EOF_CFG
+          sed -i 's/^[[:space:]]*//' .config
+          if [ "$ENABLE_OC" = "true" ]; then
+            echo "CONFIG_PACKAGE_luci-app-zte-oc=y" >> .config
+          fi
+          make defconfig
+          echo "=== Selected target/device ==="
+          grep -E '^CONFIG_TARGET_zte_zx279133_DEVICE_' .config
+
+      - name: Apply d849n customizations (default IP + LuCI build date)
+        id: customize
+        env:
+          DROP_PCIESAFE: ${{ inputs.drop_pcie_bus_safe }}
+          ENABLE_OC: ${{ inputs.enable_zte_oc }}
+        run: |
+          cd build/zwrt
+          mkdir -p package/base-files/files/etc/uci-defaults
+          cp "${GITHUB_WORKSPACE}/files/d849n/99-zz-default-network" \
+             package/base-files/files/etc/uci-defaults/99-zz-default-network
+          chmod +x package/base-files/files/etc/uci-defaults/99-zz-default-network
+
+          VER="d849n-v$(TZ=Asia/Shanghai date '+%Y%m%d-%H%M')"
+          [ "$DROP_PCIESAFE" = "true" ] && VER="${VER}-nopcie"
+          [ "$ENABLE_OC" = "true" ] && VER="${VER}-oc"
+          STAMP="$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M') CST"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          LABEL="Build ${STAMP}"
+          sed -i "s|^\(DISTRIB_DESCRIPTION='.*\)'\$|\1 (${LABEL})'|" \
+             package/base-files/files/etc/openwrt_release
+          sed -i "s|^\(OPENWRT_RELEASE=.*\)\"\$|\1 (${LABEL})\"|" \
+             package/base-files/files/usr/lib/os-release
+          echo "=== Build label: ${LABEL} / Release: ${VER} ==="
+          echo "=== Customization diff ==="
+          git status --porcelain
+
+      - name: Build firmware
+        run: |
+          cd build/zwrt
+          mkdir -p ../.ccache
+          ccache -z || true
+          make download -j8
+          make -j"$(nproc)" || make -j1 V=s
+          ccache -s || true
+
+      - name: Collect firmware
+        env:
+          VER: ${{ steps.customize.outputs.version }}
+        run: |
+          mkdir -p out
+          BIN="build/zwrt/bin/targets/zte/zx279133"
+          echo "=== Available images ==="
+          ls -lh "$BIN"/*skyworth_sk-d849n* 2>/dev/null || true
+          cp "$(find "$BIN" -maxdepth 1 -type f -name '*skyworth_sk-d849n*initramfs.itb' | head -n1)" "out/sk-d849n-${VER}-initramfs.itb"
+          cp "$(find "$BIN" -maxdepth 1 -type f -name '*skyworth_sk-d849n*squashfs-sysupgrade.bin' | head -n1)" "out/sk-d849n-${VER}-sysupgrade.bin"
+          cp "$(find "$BIN" -maxdepth 1 -type f -name '*.manifest' | head -n1)" "out/sk-d849n-${VER}.manifest"
+          git -C build/zwrt log -1 --format='ZWRT_COMMIT=%H%nZWRT_DATE=%cI%nZWRT_SUBJECT=%s' > out/BASELINE.txt
+          cd out
+          sha256sum "sk-d849n-${VER}-initramfs.itb" "sk-d849n-${VER}-sysupgrade.bin" "sk-d849n-${VER}.manifest" > SHA256SUMS
+          ls -lh
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fw-d849n
+          path: out/*
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Resolve version
+        id: ver
+        run: |
+          echo "version=${{ needs.build.outputs.version }}" >> "$GITHUB_OUTPUT"
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: fw-d849n
+          path: release-files
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.version }}
+          name: SK-D849N-CM 【最新源码原版】 ${{ steps.ver.outputs.version }}
+          body: |
+            ## SK-D849N-CM 独立工作流构建（纯上游原版）
+            机型：`d849n`（SK-D849N-CM）；上游基线：`fxfall/ZWRT` @ `${{ needs.build.outputs.short }}`（完整 SHA 见 BASELINE.txt）。
+            默认 LAN IP：`192.168.20.1/24`（来自 `files/d849n/99-zz-default-network`）。
+
+            未应用 SK-D847N 的 PCIe 修复，也不共享任何 d847n 目录；d849n 板级 DTS/mk 由上游未改动的 d847n 文件直接派生，仅改机型标识。
+            无线加速（WOE 0-CPU offload + HW BA Reorder）、分区布局（196M `zxboot-ubi`）、驱动与校准完全跟随上游源码默认。
+
+            刷机：`tftpboot 0x88000000 sk-d849n-${{ steps.ver.outputs.version }}-initramfs.itb` →
+            `bootm 0x88000000#conf@133`，进内存版后 `sysupgrade -n sk-d849n-${{ steps.ver.outputs.version }}-sysupgrade.bin`。
+            首次落盘前务必全片备份（196M 大分区单向不可逆）。SHA256 见 SHA256SUMS。
+
+            ${{ inputs.changelog || '每日跟随最新源码构建' }}
+          files: release-files/*

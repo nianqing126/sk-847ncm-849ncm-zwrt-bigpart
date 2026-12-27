@@ -1,26 +1,48 @@
-# SK-D847N / SK-D849N-CM ZWRT 大分区固件（单仓双机型）
+# SK-D847N-CM / SK-D849N-CM ZWRT 大分区固件（单仓双机型、双工作流完全隔离）
 
-一个仓库同时构建 **Skyworth SK-D847N-CM** 与 **SK-D849N-CM（移动版）** 的 ZWRT 固件，采用 **196 MiB 大分区 / 清原厂单系统（zxboot-ubi）** 方案。
+一个仓库同时维护 **Skyworth SK-D847N-CM** 与 **SK-D849N-CM（移动版）** 的 ZWRT 固件，采用 **196 MiB 大分区 / 清原厂单系统（`zxboot-ubi`）** 方案。
 
-## 为什么合并成一个仓库
+两款机型硬件同构（ZX279133 + MT7916AN + RTL8226，分区表完全一致），但**构建链路完全独立**：拆分后的两个 GitHub Actions 工作流分别只读取各自机型目录，互不引用、互不覆盖、互不参与对方的缓存与 Release。
 
-两款机型硬件同构（ZX279133 + MT7916AN + RTL8226，分区表完全一致，DTS 仅机型名与 `compatible` 不同），公共固件、补丁、驱动、package 配置全部共享。改动只需改一处，两个机型同时生效，避免双仓不同步。
-
-## 目录结构
+## 文件结构（按机型隔离）
 
 ```
-scripts/build-zwrt.sh          # 统一构建脚本，DEVICE=d847n|d849n 决定机型
+.github/workflows/
+  build-d847n.yml                # 仅 SK-D847N-CM：04:00 CST 定时 + 手动；含专用 PCIe 修复开关
+  build-d849n.yml                # 仅 SK-D849N-CM：05:00 CST 定时 + 手动；纯上游
+files/
+  d847n/99-zz-default-network    # 仅 d847n：board_name=skyworth,sk-d847n，IP 192.168.10.1/24
+  d849n/99-zz-default-network    # 仅 d849n：board_name=skyworth,sk-d849n，IP 192.168.20.1/24
+scripts/build-zwrt.sh            # 本地复现脚本，按 DEVICE 只读取对应机型目录
 zwrt/
-  patches/                     # 公共内核补丁（两机型共享）
-  defconfigs/
-    d847n                      # 仅 DEVICE 行与机型相关，其余共享
-    d849n
-  overlay.common/              # 公共 overlay（Wi-Fi 固件/caldata/PCIe 驱动与补丁）
+  defconfigs/d847n, d849n
   devices/
-    d847n/overlay/             # 机型专属：大分区 DTS + mk + 4 个 SMP/RPS/网络脚本
-    d849n/overlay/             # 同上
-.github/workflows/build.yml    # matrix 一次触发并行编两款，统一发一个 Release
+    d847n/
+      overlay/                   # d847n 板级 DTS/mk/network/caldata
+      patches/
+        kernel-7.3/243-*.patch   # 仅 d847n 的内核驱动补丁（默认启用）
+        dts/243-*.patch          # 仅 d847n 的板级 DTS 补丁
+    d849n/
+      overlay/                   # d849n 板级 DTS/mk/network/caldata
+      patches/                   # 默认空（纯上游）
+docs/
+legacy/                          # 旧共享 build.yml / overlay.common / patches 归档，不参与构建
 ```
+
+**隔离保证**：
+- `build-d847n.yml` 的 cache key 前缀 `zwrt-d847n-`、Release tag 前缀 `d847n-v`、artifact `fw-d847n`；
+- `build-d849n.yml` 的 cache key 前缀 `zwrt-d849n-`、Release tag 前缀 `d849n-v`、artifact `fw-d849n`；
+- 任一工作流的修改只影响自身 `hashFiles()` 和自身 ccache，不会触发对方重编或失败。
+
+## SK-D847N-CM 的 PCIe 初始化顺序修复（仅 d847n）
+
+原厂 `zxboot` 引导路径下，`pcie0`（`14c3:790a` 从 HIF）先于 `pcie1`（`14c3:7906` 主 HIF）探测并训练 Gen.2，导致共享 SerDes/PHY 扰动 pcie1，LTSSM 卡在 `POLL_ACTIVE` 而无无线；内存版手动 `bootm` 因探测时机后移（1.485s → 6.54s）两口 Gen.1 稳定成功。
+
+`build-d847n.yml` 默认应用 `zwrt/devices/d847n/patches/` 下两处补丁，复现内存版的成功时序，**不改 U-Boot / `bootcmd`**：
+- `243-pci-zx279133-mt7916-init-order.patch`：新增 opt-in DT 属性 `zte,pcie-init-first` / `zte,pcie-settle-ms`；
+- `243-dts-d847n-pcie-init-order.patch`：两口 `max-link-speed = <1>`；`pcie1` 标 `zte,pcie-init-first; zte,pcie-retrain;` 先起，`pcie0` 标 `zte,pcie-settle-ms = <5000>;` 等待 5s 共享 PHY 稳定后再训练。
+
+手动触发时把 `pcie_init_order_fix` 设为 `false` 可作纯上游 A/B 对照。`build-d849n.yml` **不包含也不读取**这两个补丁，849n 保持上游原样。
 
 ## 分区方案（196 MiB 大分区，清原厂）
 
@@ -48,15 +70,11 @@ zwrt/
 
 ## 构建
 
-GitHub Actions 定时 + 手动触发，默认 `latest`（next 最新），完全跟随上游源码（无线 WOE/HW BA Reorder、PCIe、caldata、双核调优均无自定义）：
+| 工作流 | 定时任务 | 北京时间 | 机型 | 默认 IP |
+|---|---|---|---|---|
+| `build-d847n.yml` | `0 20 * * *` | 每天 04:00 | SK-D847N-CM | `192.168.10.1/24` |
+| `build-d849n.yml` | `0 21 * * *` | 每天 05:00 | SK-D849N-CM | `192.168.20.1/24` |
 
-| 定时任务 | 北京时间 | UTC cron | 机型 |
-|---|---|---|---|
-| `0 20 * * *` | 每天 04:00 | 前一日 20:00 | SK-D847N-CM |
-| `0 21 * * *` | 每天 05:00 | 前一日 21:00 | SK-D849N-CM |
+手动触发 `workflow_dispatch` 时直接在对应机型的工作流上点 Run workflow，可选 `zwrt_ref`、`drop_pcie_bus_safe`、`enable_zte_oc`、`changelog`；`build-d847n.yml` 另有 `pcie_init_order_fix`（默认 `true`）。
 
-手动触发 `workflow_dispatch` 可选 `device`（`d847n` / `d849n`）、`zwrt_ref`（默认 `latest`，也可填 `64bd7612a1` 等已验证 commit）、`drop_pcie_bus_safe`、`enable_zte_oc`、`changelog`。
-
-d849n 板级 DTS/mk 在构建时由上游最新 `zx279133-skyworth-sk-d847n.dts` / `skyworth_sk-d847n.mk` 直接派生，仅改 `model` / `compatible` / 设备名（两机型硬件与 196M 分区完全一致），零 WOE/PCIe/caldata 自定义。默认 IP：847n `192.168.10.1/24`，849n `192.168.20.1/24`。
-
-ccache 已启用（`CONFIG_DEVEL=y` + `CONFIG_CCACHE=y`，`CCACHE_COMPILERCHECK=content`），缓存按机型隔离。
+ccache 已启用（`CONFIG_DEVEL=y` + `CONFIG_CCACHE=y`，`CCACHE_COMPILERCHECK=content`），缓存按机型完全隔离。

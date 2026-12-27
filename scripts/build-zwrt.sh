@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Reproducible ZWRT (Linux 7.3) build script for Skyworth SK-D847N / SK-D849N (CM)
-# Big-partition (196M zxboot-ubi, stock OEM cleared) dual-model unified builder.
+# Big-partition (196M zxboot-ubi, stock OEM cleared) per-device local builder.
 # Usage: DEVICE=d847n|d849n ./scripts/build-zwrt.sh   (default: d847n)
+# Each device reads ONLY zwrt/devices/$DEVICE/{overlay,patches}/ — no shared
+# mutable inputs (GitHub Actions uses two independent build-<device>.yml files).
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -77,19 +79,21 @@ echo "ZWRT_REF=$ZWRT_REF" > "$OUT_DIR/BASELINE.txt"
 echo "ZWRT_COMMIT=$ZWRT_COMMIT" >> "$OUT_DIR/BASELINE.txt"
 git -C "$WORK_DIR" log -1 --format='ZWRT_DATE=%cI%nZWRT_SUBJECT=%s' >> "$OUT_DIR/BASELINE.txt"
 
-echo "==> Applying $MODEL patches (tolerant: skip patches that no longer apply on next)..."
-for p in "$ROOT_DIR"/zwrt/patches/*.patch; do
+echo "==> Applying $MODEL-only source-level patches..."
+for p in "$ROOT_DIR"/zwrt/devices/$DEVICE/patches/*.patch; do
     [ -e "$p" ] || continue
     echo "    applying $(basename "$p")"
-    if git -C "$WORK_DIR" apply "$p"; then
-        echo "    OK: $(basename "$p")"
-    else
-        echo "    SKIPPED (not applicable on next): $(basename "$p")"
-    fi
+    git -C "$WORK_DIR" apply "$p" || { echo "ERROR: patch failed: $p" >&2; exit 1; }
 done
 
-echo "==> Copying common + $MODEL overlay files..."
-cp -a "$ROOT_DIR"/zwrt/overlay.common/. "$WORK_DIR/"
+echo "==> Installing $MODEL-only kernel-7.3 patches (applied by OpenWrt build)..."
+for p in "$ROOT_DIR"/zwrt/devices/$DEVICE/patches/kernel-7.3/*.patch; do
+    [ -e "$p" ] || continue
+    echo "    installing $(basename "$p")"
+    cp "$p" "$WORK_DIR/target/linux/zte/patches-7.3/"
+done
+
+echo "==> Copying $MODEL-only overlay files..."
 cp -a "$ROOT_DIR"/zwrt/devices/$DEVICE/overlay/. "$WORK_DIR/"
 
 # GitHub web-upload drops the executable bit. Restore +x for scripts that are
@@ -104,7 +108,7 @@ do
     fi
 done
 
-# Optional per-variant identity marker (used by the matrix workflow):
+# Optional per-variant identity marker:
 # writes /etc/zwrt-variant into the firmware so a running device can be
 # traced back to the exact ZWRT commit.
 if [ -n "${FW_VARIANT_ID:-}" ]; then

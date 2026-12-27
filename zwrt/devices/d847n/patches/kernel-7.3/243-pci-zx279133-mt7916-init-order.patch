@@ -1,0 +1,155 @@
+From: ZWRT Project <dev@zwrt.local>
+Subject: [PATCH] PCI: dwc: zx279133: fix MT7916 pcie1 POLL_ACTIVE under OEM zxboot
+
+On Skyworth SK-D847N (ZX279133 + MT7916AN dual-HIF), pcie0 (14c3:790a)
+and pcie1 (14c3:7906) share one SerDes/PHY PLL. Under OEM U-Boot zxboot
+the DT probe order (pcie0 -> pcie1) makes pcie0 train Gen.2 first and
+wedges pcie1 in POLL_ACTIVE, so the MT7916 master HIF never enumerates.
+This patch is opt-in via DT properties (zte,pcie-init-first and
+zte,pcie-settle-ms) applied only to SK-D847N; other boards are unaffected.
+Applied after 242-pci-zx279133-pcie.patch.
+
+--- a/drivers/pci/controller/dwc/pcie-zx279133.c
++++ b/drivers/pci/controller/dwc/pcie-zx279133.c
+@@ -151,22 +151,25 @@
+ 	phys_addr_t		msi_phys;
+ 	u32			perst_off;
+ 	u32			spimode_mask;
+ 	bool			is_zx279132;
+ 	bool			hw_powered;
+ 	bool			pcie_retrain;
++	bool			pcie_init_first;
++	u32			pcie_settle_ms;
+ 	struct zx279133_msi	*msi;
+ 	struct list_head	node;
+ };
+ 
+ #define to_zx279133_pcie(x)	container_of((x), struct zx279133_pcie, pci)
+ 
+ static DEFINE_MUTEX(zx279133_phy_mutex);
+ static LIST_HEAD(zx279133_pcie_ports);
+ static bool zx279133_phy_initialized;
+ static bool zx279133_phy_cold_boot;
++static unsigned long zx279133_first_port_ready;
+ 
+ struct zx_serdes_reg {
+ 	u16	off;
+ 	u32	val;
+ };
+ 
+@@ -1161,12 +1164,39 @@
+ 		if (!(val & PORT_LOGIC_SPEED_CHANGE) &&
+ 		    zx279133_pcie_link_up(pci))
+ 			break;
+ 	}
+ }
+ 
++/*
++ * True when a sibling PCIe RC node under /soc opts into
++ * "zte,pcie-init-first".  Used to defer companion ports until the
++ * designated master HIF has finished its own host_init().
++ */
++static bool zx279133_pcie_has_init_first(struct device_node *dn)
++{
++	struct device_node *soc = of_get_parent(dn);
++	struct device_node *np;
++	bool found = false;
++
++	if (!soc)
++		return false;
++
++	for_each_child_of_node(soc, np) {
++		if (np == dn || !of_device_is_available(np))
++			continue;
++		if (of_property_read_bool(np, "zte,pcie-init-first")) {
++			found = true;
++			of_node_put(np);
++			break;
++		}
++	}
++	of_node_put(soc);
++	return found;
++}
++
+ static int zx279133_pcie_start_link(struct dw_pcie *pci)
+ {
+ 	struct zx279133_pcie *pcie = to_zx279133_pcie(pci);
+ 	u32 val;
+ 
+ 	zx279133_pcie_program_msi_hw(pcie);
+@@ -1207,12 +1237,29 @@
+ 			writel(perst | ZX_SYS_PERST_RELEASE,
+ 			       pcie->sys_base + pcie->perst_off);
+ 			msleep(100);
+ 
+ 			zx279132_pcie_promote_link_speed(pcie);
+ 		} else {
++			/*
++			 * Shared SerDes/PHY PLL settle window.  Let the designated
++			 * master HIF link up and let the shared PHY stabilize before
++			 * this companion RC enables LTSSM_EN.  Under the OEM zxboot
++			 * path the PHY is cold-initialized late, so training a
++			 * companion RC too early wedges the master (14c3:7906) in
++			 * POLL_ACTIVE.
++			 */
++			if (!pcie->pcie_init_first && pcie->pcie_settle_ms &&
++			    zx279133_first_port_ready) {
++				unsigned long until = zx279133_first_port_ready +
++					msecs_to_jiffies(pcie->pcie_settle_ms);
++
++				if (time_before(jiffies, until))
++					msleep_interruptible(jiffies_to_msecs(until - jiffies));
++			}
++
+ 			/*
+ 			 * Opt-in PERST# re-assert before LTSSM enable for boards whose
+ 			 * shared SerDes cold-init released PERST# early (zte,pcie-retrain).
+ 			 */
+ 			if (pcie->pcie_retrain) {
+ 				val = readl(pcie->sys_base + pcie->perst_off);
+@@ -1610,23 +1657,44 @@
+ 		else
+ 			pci->num_lanes = 1;
+ 	}
+ 
+ 	pcie->pcie_retrain =
+ 		of_property_read_bool(dev->of_node, "zte,pcie-retrain");
++	pcie->pcie_init_first =
++		of_property_read_bool(dev->of_node, "zte,pcie-init-first");
++	if (of_property_read_u32(dev->of_node, "zte,pcie-settle-ms",
++				 &pcie->pcie_settle_ms))
++		pcie->pcie_settle_ms = 0;
++
++	/*
++	 * On SK-D847N (ZX279133 + MT7916AN dual-HIF), pcie0 carries the
++	 * 14c3:790a slave HIF and pcie1 carries the 14c3:7906 master HIF;
++	 * both share one SerDes/PHY PLL.  DT probe order is pcie0 -> pcie1,
++	 * so if pcie0 trains first (at Gen.2 under the OEM zxboot path) the
++	 * shared PHY disturbs pcie1's LTSSM, leaving it wedged in
++	 * POLL_ACTIVE and 14c3:7906 never enumerated.  Defer companion
++	 * ports until the port marked "zte,pcie-init-first" is up.
++	 */
++	if (!pcie->pcie_init_first &&
++	    zx279133_pcie_has_init_first(dev->of_node))
++		return -EPROBE_DEFER;
+ 
+ 	/* Power up clocks & release PHY reset BEFORE dw_pcie_host_init() touches DBI */
+ 	ret = zx279133_pcie_enable_clks_and_release_reset(pcie);
+ 	if (ret)
+ 		return ret;
+ 
+ 	platform_set_drvdata(pdev, pcie);
+ 
+ 	ret = dw_pcie_host_init(&pci->pp);
+ 	if (ret)
+ 		return ret;
++
++	if (pcie->pcie_init_first)
++		zx279133_first_port_ready = jiffies;
+ 
+ 	scoped_guard(mutex, &zx279133_phy_mutex)
+ 		list_add_tail(&pcie->node, &zx279133_pcie_ports);
+ 	ret = devm_add_action_or_reset(dev, zx279133_pcie_unregister_port, pcie);
+ 	if (ret)
+ 		return ret;
+
