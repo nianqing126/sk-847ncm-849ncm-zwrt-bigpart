@@ -48,6 +48,15 @@ zwrt/
 
 ## 构建
 
-GitHub Actions `workflow_dispatch` 或每日定时触发，默认 `latest`（next 最新），一次同时编两款。可用 `devices` 只选一款，`version`/`changelog` 自定义。
+GitHub Actions 定时 + 手动触发，默认 `latest`（next 最新），完全跟随上游源码（无线 WOE/HW BA Reorder、PCIe、caldata、双核调优均无自定义）：
 
-ccache 已启用（`CONFIG_DEVEL=y` + `CONFIG_CCACHE=y`，`CCACHE_COMPILERCHECK=content`），缓存目录按机型隔离 `build/zwrt-<device>/.ccache`。
+| 定时任务 | 北京时间 | UTC cron | 机型 |
+|---|---|---|---|
+| `0 20 * * *` | 每天 04:00 | 前一日 20:00 | SK-D847N-CM |
+| `0 21 * * *` | 每天 05:00 | 前一日 21:00 | SK-D849N-CM |
+
+手动触发 `workflow_dispatch` 可选 `device`（`d847n` / `d849n`）、`zwrt_ref`（默认 `latest`，也可填 `64bd7612a1` 等已验证 commit）、`drop_pcie_bus_safe`、`enable_zte_oc`、`changelog`。
+
+d849n 板级 DTS/mk 在构建时由上游最新 `zx279133-skyworth-sk-d847n.dts` / `skyworth_sk-d847n.mk` 直接派生，仅改 `model` / `compatible` / 设备名（两机型硬件与 196M 分区完全一致），零 WOE/PCIe/caldata 自定义。默认 IP：847n `192.168.10.1/24`，849n `192.168.20.1/24`。
+
+ccache 已启用（`CONFIG_DEVEL=y` + `CONFIG_CCACHE=y`，`CCACHE_COMPILERCHECK=content`），缓存按机型隔离。

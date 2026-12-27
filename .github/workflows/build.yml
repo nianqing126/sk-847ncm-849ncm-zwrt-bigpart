@@ -1,27 +1,43 @@
-name: Build SK-D847N ZWRT (pure upstream + default IP + built-in apps)
+name: Build SK-D847N / SK-D849N-CM ZWRT (pure upstream + default IP + built-in apps)
 
 # Pure upstream ZWRT build with the absolute minimum customization:
-#   1. clone fxfall/ZWRT pinned to upstream commit 64bd7612a1 (parent of
-#      d0df57e626) — the known-good baseline verified on real hardware
-#      (see docs/已知可用版本.md and tag known-good-64bd7612a1).
-#      No patches / no DTS / no overlay / no caldata / no WOE / no dual-core
-#      tuning — everything upstream native at this pinned commit.
-#   2. .config selects only the SK-D847N device + 5 requested built-in apps
+#   1. clone fxfall/ZWRT at the requested baseline (default: latest 'next' HEAD)
+#      No patches / no custom PCIe driver / no custom caldata / no WOE override /
+#      no dual-core tuning — Wi-Fi acceleration (WOE 0-CPU offload + HW BA Reorder)
+#      follows upstream's 200-zte-mt7915-woe-0cpu-offload.patch verbatim.
+#      For d849n (CM), the board DTS + mk are derived verbatim from upstream's
+#      latest SK-D847N files, changing ONLY model / compatible / device name —
+#      both boards share the identical 196 MiB zxboot-ubi layout and hardware.
+#   2. .config selects the target device + 5 built-in apps
 #      (UPnP, IPTV, Mesh, SQM, FlowProxy)
-#   3. a single uci-defaults script sets the default LAN IP to 192.168.10.1/24
-#      (and keeps the DHCPv4 server enabled)
+#   3. a single uci-defaults script sets the default LAN IP
+#      (d847n = 192.168.10.1/24, d849n = 192.168.20.1/24) and keeps DHCPv4 on
 #   4. build date/time is embedded into /etc/openwrt_release & /usr/lib/os-release
 #      so LuCI "Firmware Version" shows when the firmware was built; Release tag
 #      likewise defaults to the build timestamp (vYYYYMMDD-HHMM).
-# Firmware is otherwise byte-for-byte upstream source defaults.
+#
+# Scheduled builds (GitHub cron is UTC; Beijing = UTC+8):
+#   '0 20 * * *' -> 04:00 CST -> d847n
+#   '0 21 * * *' -> 05:00 CST -> d849n
 
 on:
+  schedule:
+    - cron: '0 20 * * *'   # 北京 04:00 → SK-D847N-CM
+    - cron: '0 21 * * *'   # 北京 05:00 → SK-D849N-CM
   workflow_dispatch:
     inputs:
+      device:
+        description: '编译机型（d847n=SK-D847N-CM / d849n=SK-D849N-CM）'
+        required: true
+        default: 'd847n'
+        type: choice
+        options:
+          - d847n
+          - d849n
       zwrt_ref:
-        description: '上游 ZWRT 基线（默认 64bd7612a1 = 实机验证可用；留空也用该锁定值）'
+        description: '上游 ZWRT 基线（默认 latest=next 最新；也可填 64bd7612a1 等已验证 commit）'
         required: false
-        default: '64bd7612a1'
+        default: 'latest'
         type: string
       drop_pcie_bus_safe:
         description: 'A/B 测试：仅从 CONFIG_CMDLINE 去掉 pci=pcie_bus_safe（其余完全跟随所选基线）'
@@ -36,7 +52,7 @@ on:
       changelog:
         description: '本次说明（写入 Release 说明）'
         required: false
-        default: '纯源码默认 + 默认IP 192.168.10.1 + 内置 UPnP/IPTV/Mesh/SQM/FlowProxy'
+        default: '每日跟随最新源码：纯源码默认 + 默认IP + 内置 UPnP/IPTV/Mesh/SQM/FlowProxy，无线加速卸载完全跟随上游'
 
 permissions:
   contents: write
@@ -46,6 +62,9 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.customize.outputs.version }}
+      device: ${{ steps.target.outputs.device }}
+      ref: ${{ steps.clone.outputs.ref }}
+      short: ${{ steps.clone.outputs.short }}
     env:
       CCACHE_COMPILERCHECK: content
       CCACHE_SLOPPINESS: file_macro,locale,time_macros
@@ -54,6 +73,20 @@ jobs:
     steps:
       - name: Checkout this repo (for the default-IP script)
         uses: actions/checkout@v4
+
+      - name: Resolve device & baseline (schedule vs manual)
+        id: target
+        run: |
+          SCHED="${{ github.event.schedule }}"
+          case "$SCHED" in
+            '0 20 * * *') DEVICE="d847n" ;;
+            '0 21 * * *') DEVICE="d849n" ;;
+            *)            DEVICE="${{ inputs.device || 'd847n' }}" ;;
+          esac
+          REF="${{ inputs.zwrt_ref || 'latest' }}"
+          echo "device=$DEVICE" >> "$GITHUB_OUTPUT"
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "==> Trigger: schedule='${SCHED}' (empty=manual) -> device=${DEVICE}, ref=${REF}"
 
       - name: Free disk space on runner
         run: |
@@ -82,27 +115,30 @@ jobs:
           path: |
             build/dl
             build/.ccache
-          key: zwrt-clean-${{ hashFiles('.github/workflows/build.yml') }}-${{ github.run_id }}
+          key: zwrt-clean-${{ steps.target.outputs.device }}-${{ hashFiles('.github/workflows/build.yml') }}-${{ github.run_id }}
           restore-keys: |
-            zwrt-clean-${{ hashFiles('.github/workflows/build.yml') }}-
+            zwrt-clean-${{ steps.target.outputs.device }}-${{ hashFiles('.github/workflows/build.yml') }}-
+            zwrt-clean-${{ steps.target.outputs.device }}-
             zwrt-clean-
             zwrt-dl-
 
       - name: Clone upstream fxfall/ZWRT (zero local modifications)
         id: clone
         env:
-          ZWRT_REF: ${{ inputs.zwrt_ref || '64bd7612a1' }}
+          ZWRT_REF: ${{ steps.target.outputs.ref }}
         run: |
           mkdir -p build
           git clone https://github.com/fxfall/ZWRT.git build/zwrt
-          if [ -n "$ZWRT_REF" ]; then
+          if [ "$ZWRT_REF" = "latest" ] || [ "$ZWRT_REF" = "next" ]; then
+            git -C build/zwrt checkout -f origin/next
+          elif [ -n "$ZWRT_REF" ]; then
             git -C build/zwrt checkout -f "$ZWRT_REF"
           fi
           echo "=== Upstream baseline ==="
           git -C build/zwrt log -1 --format='%H %cI %s'
           git -C build/zwrt status --porcelain
           echo "short=$(git -C build/zwrt rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
-          echo "ref=${ZWRT_REF:-64bd7612a1}" >> "$GITHUB_OUTPUT"
+          echo "ref=${ZWRT_REF:-latest}" >> "$GITHUB_OUTPUT"
 
       - name: A/B test — drop ONLY pci=pcie_bus_safe from CONFIG_CMDLINE
         if: inputs.drop_pcie_bus_safe
@@ -119,15 +155,50 @@ jobs:
           echo "=== status ==="
           git status --porcelain
 
+      - name: Derive SK-D849N (CM) board DTS + mk from upstream D847N
+        if: steps.target.outputs.device == 'd849n'
+        run: |
+          cd build/zwrt
+          DTS_DIR=target/linux/zte/files/arch/arm64/boot/dts/zte
+          BOARD_DIR=target/linux/zte/image/boards/community
+          # Both boards are hardware-identical (ZX279133 + MT7916AN + 196 MiB
+          # zxboot-ubi). Derive d849n board support verbatim from upstream's
+          # latest d847n, changing ONLY model / compatible / device name.
+          # No WOE / PCIe / caldata / dual-core customization is added.
+          sed -e 's/Skyworth SK-D847N/Skyworth SK-D849N/g' \
+              -e 's/skyworth,sk-d847n/skyworth,sk-d849n/g' \
+              "$DTS_DIR/zx279133-skyworth-sk-d847n.dts" \
+              > "$DTS_DIR/zx279133-skyworth-sk-d849n.dts"
+          sed -e 's/skyworth_sk-d847n/skyworth_sk-d849n/g' \
+              -e 's/zx279133-skyworth-sk-d847n/zx279133-skyworth-sk-d849n/g' \
+              -e 's/SK-D847N/SK-D849N/g' \
+              -e 's/skyworth,sk-d847n/skyworth,sk-d849n/g' \
+              "$BOARD_DIR/skyworth_sk-d847n.mk" \
+              > "$BOARD_DIR/skyworth_sk-d849n.mk"
+          echo "=== d849n DTS diff vs upstream d847n ==="
+          diff -u "$DTS_DIR/zx279133-skyworth-sk-d847n.dts" "$DTS_DIR/zx279133-skyworth-sk-d849n.dts" || true
+          echo "=== d849n.mk ==="
+          cat "$BOARD_DIR/skyworth_sk-d849n.mk"
+          echo "=== status ==="
+          git status --porcelain
+
       - name: Select device + 5 built-in apps via .config, then make defconfig
+        env:
+          DEVICE: ${{ steps.target.outputs.device }}
+          ENABLE_OC: ${{ inputs.enable_zte_oc }}
         run: |
           cd build/zwrt
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-          cat > .config <<'EOF_CFG'
+          case "$DEVICE" in
+            d847n) DEV_SYM="skyworth_sk-d847n" ;;
+            d849n) DEV_SYM="skyworth_sk-d849n" ;;
+            *) echo "ERROR: unknown DEVICE=$DEVICE" >&2; exit 1 ;;
+          esac
+          cat > .config <<EOF_CFG
           CONFIG_TARGET_zte=y
           CONFIG_TARGET_zte_zx279133=y
-          CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk-d847n=y
+          CONFIG_TARGET_zte_zx279133_DEVICE_${DEV_SYM}=y
 
           # UPnP
           CONFIG_PACKAGE_luci-app-upnp=y
@@ -154,31 +225,41 @@ jobs:
           CONFIG_CCACHE=y
           EOF_CFG
           sed -i 's/^[[:space:]]*//' .config
-          if [ "${{ inputs.enable_zte_oc }}" = "true" ]; then
+          if [ "$ENABLE_OC" = "true" ]; then
             echo "CONFIG_PACKAGE_luci-app-zte-oc=y" >> .config
           fi
           make defconfig
           echo "=== Selected target/device ==="
-          grep -E '^CONFIG_TARGET_zte(_zx279133|_zx279133_DEVICE_skyworth_sk-d847n)?=y' .config
+          grep -E '^CONFIG_TARGET_zte_zx279133_DEVICE_' .config
           echo "=== Selected apps ==="
           grep -E '^CONFIG_PACKAGE_(luci-app-upnp|luci-app-zte-iptv|luci-app-zte-mesh|luci-app-zte-sqm|luci-app-flowproxy|luci-app-zte-oc)=y' .config
 
       - name: Apply customizations (default IP + LuCI build date)
         id: customize
+        env:
+          DEVICE: ${{ steps.target.outputs.device }}
+          DROP_PCIESAFE: ${{ inputs.drop_pcie_bus_safe }}
+          ENABLE_OC: ${{ inputs.enable_zte_oc }}
         run: |
           cd build/zwrt
-          # 1) Default LAN IP 192.168.10.1/24 + DHCPv4 server
+          # 1) Default LAN IP + DHCPv4 server (only customization on top of upstream)
           mkdir -p package/base-files/files/etc/uci-defaults
           cp "${GITHUB_WORKSPACE}/files/99-zz-default-network" \
              package/base-files/files/etc/uci-defaults/99-zz-default-network
+          if [ "$DEVICE" = "d849n" ]; then
+            sed -i -e 's/skyworth,sk-d847n/skyworth,sk-d849n/g' \
+                   -e 's/192\.168\.10\.1/192.168.20.1/g' \
+                   -e 's/192\.168\.10\.100-249/192.168.20.100-249/g' \
+               package/base-files/files/etc/uci-defaults/99-zz-default-network
+          fi
           chmod +x package/base-files/files/etc/uci-defaults/99-zz-default-network
 
           # 2) Embed build date/time so LuCI "Firmware Version" page shows it.
           #    Release tag uses the same timestamp (vYYYYMMDD-HHMM, Asia/Shanghai).
           VER="v$(TZ=Asia/Shanghai date '+%Y%m%d-%H%M')"
-          if [ "${{ inputs.drop_pcie_bus_safe }}" = "true" ]; then
+          if [ "$DROP_PCIESAFE" = "true" ]; then
             VER="${VER}-nopcie"
-          elif [ "${{ inputs.enable_zte_oc }}" = "true" ]; then
+          elif [ "$ENABLE_OC" = "true" ]; then
             VER="${VER}-oc"
           fi
           STAMP="$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M') CST"
@@ -208,23 +289,24 @@ jobs:
       - name: Collect firmware
         env:
           VER: ${{ steps.customize.outputs.version }}
+          DEVICE: ${{ steps.target.outputs.device }}
         run: |
           mkdir -p out
           BIN="build/zwrt/bin/targets/zte/zx279133"
           echo "=== Available images ==="
-          ls -lh "$BIN"/*skyworth_sk-d847n* 2>/dev/null || true
-          cp "$(find "$BIN" -maxdepth 1 -type f -name '*skyworth_sk-d847n*initramfs.itb' | head -n1)" "out/sk-d847n-${VER}-initramfs.itb"
-          cp "$(find "$BIN" -maxdepth 1 -type f -name '*skyworth_sk-d847n*squashfs-sysupgrade.bin' | head -n1)" "out/sk-d847n-${VER}-sysupgrade.bin"
-          cp "$(find "$BIN" -maxdepth 1 -type f -name '*.manifest' | head -n1)" "out/sk-d847n-${VER}.manifest"
+          ls -lh "$BIN"/*skyworth_sk-${DEVICE}* 2>/dev/null || true
+          cp "$(find "$BIN" -maxdepth 1 -type f -name "*skyworth_sk-${DEVICE}*initramfs.itb" | head -n1)" "out/sk-${DEVICE}-${VER}-initramfs.itb"
+          cp "$(find "$BIN" -maxdepth 1 -type f -name "*skyworth_sk-${DEVICE}*squashfs-sysupgrade.bin" | head -n1)" "out/sk-${DEVICE}-${VER}-sysupgrade.bin"
+          cp "$(find "$BIN" -maxdepth 1 -type f -name '*.manifest' | head -n1)" "out/sk-${DEVICE}-${VER}.manifest"
           git -C build/zwrt log -1 --format='ZWRT_COMMIT=%H%nZWRT_DATE=%cI%nZWRT_SUBJECT=%s' > out/BASELINE.txt
           cd out
-          sha256sum "sk-d847n-${VER}-initramfs.itb" "sk-d847n-${VER}-sysupgrade.bin" "sk-d847n-${VER}.manifest" > SHA256SUMS
+          sha256sum "sk-${DEVICE}-${VER}-initramfs.itb" "sk-${DEVICE}-${VER}-sysupgrade.bin" "sk-${DEVICE}-${VER}.manifest" > SHA256SUMS
           ls -lh
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: fw-d847n
+          name: fw-${{ steps.target.outputs.device }}
           path: out/*
 
   release:
@@ -237,41 +319,45 @@ jobs:
           # Reuse the exact build timestamp embedded in the firmware (LuCI page)
           V="${{ needs.build.outputs.version }}"
           echo "version=$V" >> "$GITHUB_OUTPUT"
+          DEV="${{ needs.build.outputs.device }}"
+          MODEL="SK-D847N"
+          [ "$DEV" = "d849n" ] && MODEL="SK-D849N-CM"
+          echo "model=$MODEL" >> "$GITHUB_OUTPUT"
 
       - name: Download artifacts
         uses: actions/download-artifact@v4
         with:
-          name: fw-d847n
+          name: fw-${{ needs.build.outputs.device }}
           path: release-files
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.version }}
-          name: SK-D847N ${{ inputs.drop_pcie_bus_safe && '【A/B 去 pci=pcie_bus_safe】' || (steps.clone.outputs.ref == '64bd7612a1' && '【已验证可用基线】' || '【最新源码原版】') }}${{ inputs.enable_zte_oc && '【含 NPU 超频】' || '' }} ${{ steps.ver.outputs.version }}
+          name: ${{ steps.ver.outputs.model }} ${{ inputs.drop_pcie_bus_safe && '【A/B 去 pci=pcie_bus_safe】' || (needs.build.outputs.ref == '64bd7612a1' && '【已验证可用基线】' || '【最新源码原版】') }}${{ inputs.enable_zte_oc && '【含 NPU 超频】' || '' }} ${{ steps.ver.outputs.version }}
           body: |
-            ## ${{ inputs.drop_pcie_bus_safe && 'A/B 测试版：最新源码 − 仅去掉 pci=pcie_bus_safe' || (steps.clone.outputs.ref == '64bd7612a1' && '已验证可用基线（锁定 64bd7612a1）' || '最新源码原版（未改任何 PCIe 参数）') }}${{ inputs.enable_zte_oc && ' + 内置 NPU/CCI/NPPT 超频界面' || '' }}
+            ## ${{ inputs.drop_pcie_bus_safe && 'A/B 测试版：最新源码 − 仅去掉 pci=pcie_bus_safe' || (needs.build.outputs.ref == '64bd7612a1' && '已验证可用基线（锁定 64bd7612a1）' || '最新源码原版（未改任何 PCIe / 无线加速参数）') }}${{ inputs.enable_zte_oc && ' + 内置 NPU/CCI/NPPT 超频界面' || '' }}
 
-            实际基线：`fxfall/ZWRT` @ `${{ steps.clone.outputs.short }}`（完整 SHA 见 BASELINE.txt）。
+            机型：`${{ steps.ver.outputs.model }}`（${{ needs.build.outputs.device }}）；实际基线：`fxfall/ZWRT` @ `${{ needs.build.outputs.short }}`（完整 SHA 见 BASELINE.txt）。
             默认 IP + 编译日期 + 5 内置插件，仅 4 项最小自定义：
-            - `.config` 选中 `skyworth_sk-d847n` 与 5 个内置插件（UPnP / IPTV / Mesh / SQM / FlowProxy）
-            - 一个 `uci-defaults` 脚本把默认 LAN IP 设为 `192.168.10.1/24` 并保持 DHCPv4 server 开启
+            - `.config` 选中 `${{ needs.build.outputs.device }}` 与 5 个内置插件（UPnP / IPTV / Mesh / SQM / FlowProxy）
+            - 一个 `uci-defaults` 脚本把默认 LAN IP 设为 `${{ needs.build.outputs.device == 'd849n' && '192.168.20.1/24' || '192.168.10.1/24' }}` 并保持 DHCPv4 server 开启
             - 在 `/etc/openwrt_release` 与 `/usr/lib/os-release` 注入编译日期时间，LuCI「固件版本」页可见
             - Release 版本号取编译时间（`vYYYYMMDD-HHMM`，与 LuCI 页显示一致）
 
-            **未应用任何 patch / DTS / overlay / caldata / WOE / 双核优化自定义**，
+            **未应用任何 patch / 自定义 PCIe 驱动 / 自定义 caldata / WOE / 双核优化自定义**，
             无线加速（WOE 0-CPU offload + HW BA Reorder）、分区布局（196M `zxboot-ubi`）、
-            驱动与校准完全跟随上游源码默认。
+            驱动与校准完全跟随上游源码默认。d849n 板级 DTS/mk 直接由上游最新 d847n 派生，仅改机型标识。
 
             刷机后如首次启动无无线，断电 1–2 分钟再上电即可（见 `docs/首次刷入大分区固件.md` 第 7 节）。
 
-            刷机方式与上游官方一致：`tftpboot 0x88000000 sk-d847n-*-initramfs.itb` →
-            `bootm 0x88000000#conf@133`，进内存版后 `sysupgrade -n sk-d847n-*-sysupgrade.bin`。
+            刷机方式与上游官方一致：`tftpboot 0x88000000 sk-${{ needs.build.outputs.device }}-*-initramfs.itb` →
+            `bootm 0x88000000#conf@133`，进内存版后 `sysupgrade -n sk-${{ needs.build.outputs.device }}-*-sysupgrade.bin`。
             首次刷入大分区前务必全片备份，单向不可逆。详见 `docs/`。
 
-            ${{ inputs.drop_pcie_bus_safe && '> ⚠️ **A/B 测试版**：上游源码基线见 BASELINE.txt，仅从 `target/linux/zte/zx279133/config-7.3` 的 `CONFIG_CMDLINE` 去掉 `pci=pcie_bus_safe`，用于验证该内核参数是否为 SK-D847N 固化版 pcie1 `0x7906` 无无线的元凶。除此之外与上游源码完全一致。' || '' }}
+            ${{ inputs.drop_pcie_bus_safe && '> ⚠️ **A/B 测试版**：上游源码基线见 BASELINE.txt，仅从 `target/linux/zte/zx279133/config-7.3` 的 `CONFIG_CMDLINE` 去掉 `pci=pcie_bus_safe`，除此之外与上游源码完全一致。' || '' }}
 
-            ${{ inputs.changelog }}
+            ${{ inputs.changelog || '每日定时跟随最新源码构建' }}
 
             各文件 SHA256 见 SHA256SUMS，实际基线见 BASELINE.txt。
           files: release-files/*
