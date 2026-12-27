@@ -39,8 +39,8 @@ legacy/                          # 旧共享 build.yml / overlay.common / patche
 原厂 `zxboot` 引导路径下，`pcie0`（`14c3:790a` 从 HIF）先于 `pcie1`（`14c3:7906` 主 HIF）探测并训练 Gen.2，导致共享 SerDes/PHY 扰动 pcie1，LTSSM 卡在 `POLL_ACTIVE` 而无无线；内存版手动 `bootm` 因探测时机后移（1.485s → 6.54s）两口 Gen.1 稳定成功。
 
 `build-d847n.yml` 默认应用 `zwrt/devices/d847n/patches/` 下两处补丁，复现内存版的成功时序，**不改 U-Boot / `bootcmd`**：
-- `243-pci-zx279133-mt7916-init-order.patch`：新增 opt-in DT 属性 `zte,pcie-init-first` / `zte,pcie-settle-ms`；
-- `243-dts-d847n-pcie-init-order.patch`：两口 `max-link-speed = <1>`；`pcie1` 标 `zte,pcie-init-first; zte,pcie-retrain;` 先起，`pcie0` 标 `zte,pcie-settle-ms = <5000>;` 等待 5s 共享 PHY 稳定后再训练。
+- `243-pci-zx279133-mt7916-init-order.patch`：新增 opt-in DT 属性 `zte,pcie-pre-link-ms`（在指定端口 `start_link()` 起始处、`LTSSM_EN`/`PERST#` 操作前延时指定毫秒数，默认 0 不影响其他板子）；
+- `243-dts-d847n-pcie-init-order.patch`：保持默认 `pcie0` → `pcie1` 顺序，两口 `max-link-speed = <1>`，`pcie1` 标 `zte,pcie-pre-link-ms = <5500>; zte,pcie-retrain;` 使 `pcie1` 首次链路训练落在内核约 7.7s（实测成功的手动 `bootm` 路径 `pcie1` 在 7.19s 一次点亮；`pcie1` 早于约 6.6s 的训练及重训全部失败）。
 
 手动触发时把 `pcie_init_order_fix` 设为 `false` 可作纯上游 A/B 对照。`build-d849n.yml` **不包含也不读取**这两个补丁，849n 保持上游原样。
 

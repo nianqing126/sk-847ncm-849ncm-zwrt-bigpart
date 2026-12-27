@@ -273,7 +273,7 @@ jobs:
             机型：`d847n`（SK-D847N-CM）；上游基线：`fxfall/ZWRT` @ `${{ needs.build.outputs.short }}`（完整 SHA 见 BASELINE.txt）。
             默认 LAN IP：`192.168.10.1/24`（来自 `files/d847n/99-zz-default-network`）。
 
-            ${{ needs.build.outputs.pciefix == 'true' && '**本机构建专用补丁**（仅 `zwrt/devices/d847n/patches/`）：`243-pci-zx279133-mt7916-init-order.patch` 新增 opt-in DT 属性 `zte,pcie-init-first` / `zte,pcie-settle-ms`，使 pcie1（14c3:7906 主 HIF）先于 pcie0 初始化并留 5s 共享 SerDes/PHY 稳定窗口；`243-dts-d847n-pcie-init-order.patch` 将两口锁 Gen.1。不改 U-Boot / `bootcmd`，保持原厂 `zxboot` 自动直启 `kernel1 #conf@133`。' || '本次关闭 PCIe 修复，用于 A/B 对照。' }}
+            ${{ needs.build.outputs.pciefix == 'true' && '**本机构建专用补丁**（仅 `zwrt/devices/d847n/patches/`）：`243-pci-zx279133-mt7916-init-order.patch` 新增 opt-in DT 属性 `zte,pcie-pre-link-ms`（端口 `start_link()` 前延时，默认 0 关闭）；`243-dts-d847n-pcie-init-order.patch` 保持默认 `pcie0`→`pcie1` 顺序、两口锁 Gen.1，并给 `pcie1` 设 `zte,pcie-pre-link-ms = <5500>` 与 `zte,pcie-retrain`，使其首次训练约在内核 7.7s。不改 U-Boot / `bootcmd`，保持原厂 `zxboot` 自动直启 `kernel1 #conf@133`。' || '本次关闭 PCIe 修复，用于 A/B 对照。' }}
 
             刷机：`tftpboot 0x88000000 sk-d847n-${{ steps.ver.outputs.version }}-initramfs.itb` →
             `bootm 0x88000000#conf@133`，进内存版后 `sysupgrade -n sk-d847n-${{ steps.ver.outputs.version }}-sysupgrade.bin`。
