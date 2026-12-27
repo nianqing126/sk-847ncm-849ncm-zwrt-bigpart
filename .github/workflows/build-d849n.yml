@@ -50,7 +50,7 @@ jobs:
       CCACHE_COMPILERCHECK: content
       CCACHE_SLOPPINESS: file_macro,locale,time_macros
       CCACHE_MAXSIZE: 4G
-      CCACHE_DIR: build/.ccache
+      CCACHE_DIR: ${{ github.workspace }}/build/zwrt/.ccache
     steps:
       - name: Checkout this repo (for d849n-only files)
         uses: actions/checkout@v4
@@ -87,11 +87,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            build/dl
-            build/.ccache
-          key: zwrt-d849n-${{ hashFiles('.github/workflows/build-d849n.yml', 'files/d849n/**', 'zwrt/devices/d849n/**') }}-${{ github.run_id }}
+            build/zwrt/dl
+            build/zwrt/.ccache
+          key: zwrt-d849n-${{ github.run_id }}
           restore-keys: |
-            zwrt-d849n-${{ hashFiles('.github/workflows/build-d849n.yml', 'files/d849n/**', 'zwrt/devices/d849n/**') }}-
             zwrt-d849n-
 
       - name: Clone upstream fxfall/ZWRT (zero local modifications)
@@ -237,11 +236,12 @@ jobs:
       - name: Build firmware
         run: |
           cd build/zwrt
-          mkdir -p ../.ccache
-          ccache -z || true
+          mkdir -p .ccache
+          echo "CCACHE_DIR=$CCACHE_DIR"; ccache -z || true
           make download -j8
           make -j"$(nproc)" || make -j1 V=s
           ccache -s || true
+          du -sh .ccache dl || true
 
       - name: Collect firmware
         env:

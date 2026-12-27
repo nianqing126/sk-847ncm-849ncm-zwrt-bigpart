@@ -56,7 +56,7 @@ jobs:
       CCACHE_COMPILERCHECK: content
       CCACHE_SLOPPINESS: file_macro,locale,time_macros
       CCACHE_MAXSIZE: 4G
-      CCACHE_DIR: build/.ccache
+      CCACHE_DIR: ${{ github.workspace }}/build/zwrt/.ccache
     steps:
       - name: Checkout this repo (for d847n-only files)
         uses: actions/checkout@v4
@@ -96,11 +96,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            build/dl
-            build/.ccache
-          key: zwrt-d847n-${{ hashFiles('.github/workflows/build-d847n.yml', 'files/d847n/**', 'zwrt/devices/d847n/**') }}-${{ github.run_id }}
+            build/zwrt/dl
+            build/zwrt/.ccache
+          key: zwrt-d847n-${{ github.run_id }}
           restore-keys: |
-            zwrt-d847n-${{ hashFiles('.github/workflows/build-d847n.yml', 'files/d847n/**', 'zwrt/devices/d847n/**') }}-
             zwrt-d847n-
 
       - name: Clone upstream fxfall/ZWRT (zero local modifications)
@@ -220,11 +219,12 @@ jobs:
       - name: Build firmware
         run: |
           cd build/zwrt
-          mkdir -p ../.ccache
-          ccache -z || true
+          mkdir -p .ccache
+          echo "CCACHE_DIR=$CCACHE_DIR"; ccache -z || true
           make download -j8
           make -j"$(nproc)" || make -j1 V=s
           ccache -s || true
+          du -sh .ccache dl || true
 
       - name: Collect firmware
         env:
