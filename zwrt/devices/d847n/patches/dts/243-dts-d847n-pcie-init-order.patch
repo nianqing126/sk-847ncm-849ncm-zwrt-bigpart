@@ -1,28 +1,32 @@
 From: ZWRT Project <dev@zwrt.local>
-Subject: [PATCH] arm64: dts: zte: sk-d847n: delay full pcie1 probe by 5000 ms
+Subject: [PATCH] arm64: dts: zte: sk-d847n: shift shared PCIe init past early window
 
 Keep default probe order (pcie0 -> pcie1) and lock both ports to Gen.1.
-On &pcie1 set zte,pcie-probe-delay-ms = <5000> so clocks/reset, host_init and
-the first LTSSM attempt all start around kernel ~7.1 s (matching the known-good
-manual bootm pcie1 probe at ~7.19 s). Keep zte,pcie-retrain without repeating
-any multi-second sleep on retries.
+Set zte,pcie-probe-delay-ms = <5000> on &pcie0 (not on pcie1): pcie0 owns the
+first call to shared serdes_init_once(), so delaying only pcie1 still ran
+shared SerDes reset/training early (~1.5 s) and pcie1 failed at 7.12 s. Moving
+the single 5 s sleep to pcie0 defers shared SerDes + pcie0 to ~6.5-7.1 s and
+lets pcie1 probe immediately after pcie0 (~7.1 s), matching the known-good
+manual bootm timeline (pcie0 6.54 s, link 7.18 s; pcie1 7.19 s, link 7.30 s).
+No per-port probe sleep on pcie1, so probes never serialize two 5 s sleeps.
+Keep zte,pcie-retrain on pcie1 (fast retries, no multi-second sleep per try).
 
 --- a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d847n.dts
 +++ b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d847n.dts
-@@ -389,6 +389,7 @@
+@@ -389,6 +389,8 @@
  };
  
  &pcie0 {
 +	max-link-speed = <1>;
++	zte,pcie-probe-delay-ms = <5000>;
  	status = "okay";
  };
  
-@@ -397,6 +398,9 @@
+@@ -397,6 +399,8 @@
  };
  
  &pcie1 {
 +	max-link-speed = <1>;
-+	zte,pcie-probe-delay-ms = <5000>;
 +	zte,pcie-retrain;
  	status = "okay";
  };
