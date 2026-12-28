@@ -279,7 +279,7 @@ jobs:
             机型：`d847n`（SK-D847N-CM）；上游基线：`fxfall/ZWRT` @ `${{ needs.build.outputs.short }}`（完整 SHA 见 BASELINE.txt）。
             默认 LAN IP：`192.168.10.1/24`（来自 `files/d847n/99-zz-default-network`）。
 
-            ${{ needs.build.outputs.pciefix == 'true' && '**本机构建专用补丁**（仅 `zwrt/devices/d847n/patches/`）：`243-pci-zx279133-mt7916-init-order.patch` 新增 opt-in DT 属性 `zte,pcie-probe-delay-ms`（在 `probe()` 入口延时一次，先于时钟/复位/MMIO/host_init，默认 0 关闭，重训不重复延时）；`243-dts-d847n-pcie-init-order.patch` 保持默认 `pcie0`→`pcie1` 顺序、两口锁 Gen.1，并给 `pcie1` 设 `zte,pcie-probe-delay-ms = <5000>` 与 `zte,pcie-retrain`，使 `pcie1` 整体初始化约在内核 7.1s 开始。不改 U-Boot / `bootcmd`，保持原厂 `zxboot` 自动直启 `kernel1 #conf@133`。' || '本次关闭 PCIe 修复，用于 A/B 对照。' }}
+${{ needs.build.outputs.pciefix == 'true' && '**本机构建专用补丁**（仅 `zwrt/devices/d847n/patches/`）：根因修复为 DTS pinctrl 复用——`243-dts-d847n-pcie-init-order.patch` 给 `&pcie0` 设置默认 `pinctrl-0 = <&pcie0_pins &pcie1_pins>`（将 `p4-2..p4-5` 从 GPIO 复用改为 PCIe PERST# 硬件复用，驱动 pinctrl 核心在 probe 前自动生效，冷启/软重启均有效），保留两口 Gen.1 与 `pcie1` 的 `zte,pcie-retrain`，默认无 probe 延时。不改 U-Boot / `bootcmd`，保持原厂 `zxboot` 直启 `kernel1 #conf@133`。' || '本次关闭 PCIe 修复，用于 A/B 对照。' }}
 
             刷机：`tftpboot 0x88000000 sk-d847n-${{ steps.ver.outputs.version }}-initramfs.itb` →
             `bootm 0x88000000#conf@133`，进内存版后 `sysupgrade -n sk-d847n-${{ steps.ver.outputs.version }}-sysupgrade.bin`。
