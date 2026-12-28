@@ -1,14 +1,16 @@
-name: Build SK-D849N-CM ZWRT (196M bigpart, pure upstream)
+name: Build SK-D849N-CM ZWRT (196M bigpart, PCIe pinctrl fix)
 
 # Skyworth SK-D849N-CM dedicated workflow. Fully isolated from SK-D847N-CM:
 #   - own schedule (05:00 CST), own cache namespace, own Release tag prefix
 #   - own default-IP script: files/d849n/99-zz-default-network
-#   - own patches directory: zwrt/devices/d849n/patches/ (empty by default)
+#   - own patches directory: zwrt/devices/d849n/patches/
 #   - no reference to d847n customizations, no shared mutable build inputs
 #
-# d849n board DTS/mk are derived verbatim from UPSTREAM (unmodified)
+# d849n board DTS/mk are derived verbatim from UPSTREAM
 # zx279133-skyworth-sk-d847n.dts / skyworth_sk-d847n.mk, changing ONLY
-# model / compatible / device name. Zero PCIe / WOE / caldata customization.
+# model / compatible / device name. Same hardware as d847n (ZX279133 +
+# MT7916AN + 196M zxboot-ubi), so the same minimal PCIe PERST pinctrl
+# fix is applied (idempotently) to prevent pcie1 POLL_COMPLIANCE no-wifi.
 
 on:
   schedule:
@@ -33,7 +35,7 @@ on:
       changelog:
         description: '本次说明（写入 Release 说明）'
         required: false
-        default: '每日跟随最新源码：纯上游默认 + 默认 IP + 内置 UPnP/IPTV/Mesh/SQM/FlowProxy'
+        default: '每日跟随最新源码 + PCIe PERST pinctrl 修复 + 默认 IP + 内置 UPnP/IPTV/Mesh/SQM/FlowProxy'
         type: string
 
 permissions:
@@ -153,16 +155,24 @@ jobs:
       - name: Apply d849n-only patches (if any)
         run: |
           cd build/zwrt
+          DTS="target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d849n.dts"
           shopt -s nullglob
           PATCHES=("${GITHUB_WORKSPACE}"/zwrt/devices/d849n/patches/*.patch)
           if [ "${#PATCHES[@]}" -eq 0 ]; then
             echo "=== no d849n source-level patches (pure upstream) ==="
           else
             for p in "${PATCHES[@]}"; do
+              # Idempotent: upstream PR #674 may already carry this fix via d847n DTS
+              if grep -q 'pinctrl-0 = <&pcie0_pins &pcie1_pins>' "$DTS" && grep -q 'zte,pcie-retrain' "$DTS"; then
+                echo "    skip $(basename "$p") (upstream already includes PCIe pinctrl fix)"
+                continue
+              fi
               echo "    applying $(basename "$p")"
               git apply "$p"
             done
           fi
+          echo "=== d849n PCIe nodes ==="
+          sed -n '/^&pcie0 {/,/^};/p; /^&pcie1 {/,/^};/p' "$DTS"
           KPATCHES=("${GITHUB_WORKSPACE}"/zwrt/devices/d849n/patches/kernel-7.3/*.patch)
           for p in "${KPATCHES[@]}"; do
             echo "    installing kernel patch $(basename "$p")"
@@ -290,14 +300,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.version }}
-          name: SK-D849N-CM 【最新源码原版】 ${{ steps.ver.outputs.version }}
+          name: SK-D849N-CM 【最新源码 + PCIe pinctrl 修复】 ${{ steps.ver.outputs.version }}
           body: |
-            ## SK-D849N-CM 独立工作流构建（纯上游原版）
+            ## SK-D849N-CM 独立工作流构建（最新源码 + 同源 PCIe pinctrl 修复）
             机型：`d849n`（SK-D849N-CM）；上游基线：`fxfall/ZWRT` @ `${{ needs.build.outputs.short }}`（完整 SHA 见 BASELINE.txt）。
             默认 LAN IP：`192.168.20.1/24`（来自 `files/d849n/99-zz-default-network`）。
 
-            未应用 SK-D847N 的 PCIe 修复，也不共享任何 d847n 目录；d849n 板级 DTS/mk 由上游未改动的 d847n 文件直接派生，仅改机型标识。
-            无线加速（WOE 0-CPU offload + HW BA Reorder）、分区布局（196M `zxboot-ubi`）、驱动与校准完全跟随上游源码默认。
+            与 SK-D847N-CM 硬件一致（ZX279133 + MT7916AN + 196M `zxboot-ubi`），板级 DTS/mk 由上游 d847n 文件直接派生、仅改机型标识，因此同样应用与上游 PR #674 同源的最小 pinctrl 修复：`243-dts-d849n-pcie-pinctrl.patch`（`&pcie0` 默认 `pinctrl-0 = <&pcie0_pins &pcie1_pins>`、两口 `max-link-speed = <1>`、`&pcie1` 保留 `zte,pcie-retrain`）。若上游已合入该修复则自动跳过，不重复应用。
+            零内核驱动补丁、无 probe 延时、不改 U-Boot / `bootcmd`；无线加速（WOE 0-CPU offload + HW BA Reorder）、分区布局、驱动与校准完全跟随上游源码默认。
 
             刷机：`tftpboot 0x88000000 sk-d849n-${{ steps.ver.outputs.version }}-initramfs.itb` →
             `bootm 0x88000000#conf@133`，进内存版后 `sysupgrade -n sk-d849n-${{ steps.ver.outputs.version }}-sysupgrade.bin`。
