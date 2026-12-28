@@ -1,48 +1,40 @@
 From: ZWRT Project <dev@zwrt.local>
-Subject: [PATCH] PCI: dwc: zx279133: add opt-in pre-LTSSM delay property
+Subject: [PATCH] PCI: dwc: zx279133: add opt-in pre-probe delay property
 
-Add DT property `zte,pcie-pre-link-ms` (u32, default 0 / disabled) that sleeps
-interruptible milliseconds at the start of zx279133_pcie_start_link() before
-touching LTSSM_EN / PERST#. Under OEM zxboot on SK-D847N, pcie1 (14c3:7906)
-trains at kernel ~2.1s and fails across all retries up to ~6.55s, even when
-pcie0 never trains at all. The identical FIT booted after a ~5.4s in-kernel
-initramfs unpack trains pcie1 at ~7.19s and links in ~0.1s; an extra 22s wall
-delay in U-Boot before zxboot does not change kernel-time failure. Sleeping
-per-port in start_link() moves each attempt past the early window without
--EPROBE_DEFER loops or cross-port state. Opt-in: default 0 = no change.
+Add DT property `zte,pcie-probe-delay-ms` (u32, default 0 / disabled) that sleeps
+once at the very beginning of zx279133_pcie_probe(), before MSI binding, MMIO
+mapping, clock/reset handling, dw_pcie_host_init(), SerDes/host DBI setup and
+LTSSM start. Unlike v2's start_link() sleep (which only delayed LTSSM and was
+also repeated on every retrain), this defers the whole pcie1 probe path.
+
+On SK-D847N under OEM zxboot, v2 proved that sleeping only start_link() on
+pcie1 (probe-side clocks/host_init still ran at ~2.11 s) still fails LTSSM even
+when the first link attempt lands at ~7.6 s. By contrast, the identical FIT
+booted via manual bootm (initramfs unpack to ~5.4 s) ran the whole pcie1 probe
+late (~7.19 s) and linked in ~0.1 s. Sleeping 5000 ms at pcie1 probe entry moves
+pcie1 probe entry from ~2.1 s to ~7.1 s, without cross-port defer or repeated
+delay during retrain. Opt-in: default 0 = no change.
 Applied after 242-pci-zx279133-pcie.patch.
 
 --- a/drivers/pci/controller/dwc/pcie-zx279133.c
 +++ b/drivers/pci/controller/dwc/pcie-zx279133.c
-@@ -154,6 +154,7 @@
- 	bool			is_zx279132;
- 	bool			hw_powered;
- 	bool			pcie_retrain;
-+	u32			pcie_pre_link_ms;
- 	struct zx279133_msi	*msi;
- 	struct list_head	node;
- };
-@@ -1169,6 +1170,13 @@
- 	struct zx279133_pcie *pcie = to_zx279133_pcie(pci);
- 	u32 val;
+@@ -1481,11 +1481,19 @@
+ 	struct zx279133_pcie *pcie;
+ 	struct dw_pcie *pci;
+ 	struct resource *res;
++	u32 probe_delay_ms;
+ 	int ret;
  
-+	if (pcie->pcie_pre_link_ms) {
-+		dev_info(pcie->pci.dev,
-+			 "delaying LTSSM start by %u ms (pre-link settle)\n",
-+			 pcie->pcie_pre_link_ms);
-+		msleep(pcie->pcie_pre_link_ms);
-+	}
+ 	soc = of_device_get_match_data(dev);
+ 	if (!soc)
+ 		return -EINVAL;
 +
- 	zx279133_pcie_program_msi_hw(pcie);
- 	zx279133_pcie_program_spimode(pcie);
++	if (!of_property_read_u32(dev->of_node, "zte,pcie-probe-delay-ms",
++				  &probe_delay_ms) && probe_delay_ms) {
++		dev_info(dev, "delaying probe by %u ms before clocks/reset\n",
++			 probe_delay_ms);
++		msleep(probe_delay_ms);
++	}
  
-@@ -1613,6 +1621,9 @@
- 
- 	pcie->pcie_retrain =
- 		of_property_read_bool(dev->of_node, "zte,pcie-retrain");
-+	if (of_property_read_u32(dev->of_node, "zte,pcie-pre-link-ms",
-+				 &pcie->pcie_pre_link_ms))
-+		pcie->pcie_pre_link_ms = 0;
- 
- 	/* Power up clocks & release PHY reset BEFORE dw_pcie_host_init() touches DBI */
- 	ret = zx279133_pcie_enable_clks_and_release_reset(pcie);
+ 	pcie = devm_kzalloc(dev, sizeof(*pcie), GFP_KERNEL);
+ 	if (!pcie)

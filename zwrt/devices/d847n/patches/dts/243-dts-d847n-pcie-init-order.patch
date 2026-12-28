@@ -1,9 +1,11 @@
 From: ZWRT Project <dev@zwrt.local>
-Subject: [PATCH] arm64: dts: zte: sk-d847n: delay pcie1 LTSSM past early window
+Subject: [PATCH] arm64: dts: zte: sk-d847n: delay full pcie1 probe by 5000 ms
 
 Keep default probe order (pcie0 -> pcie1) and lock both ports to Gen.1.
-On &pcie1 add zte,pcie-pre-link-ms = <5500> and zte,pcie-retrain so its first
-link attempt lands around kernel ~7.7s (known-good manual bootm linked at 7.19s).
+On &pcie1 set zte,pcie-probe-delay-ms = <5000> so clocks/reset, host_init and
+the first LTSSM attempt all start around kernel ~7.1 s (matching the known-good
+manual bootm pcie1 probe at ~7.19 s). Keep zte,pcie-retrain without repeating
+any multi-second sleep on retries.
 
 --- a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d847n.dts
 +++ b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d847n.dts
@@ -20,7 +22,7 @@ link attempt lands around kernel ~7.7s (known-good manual bootm linked at 7.19s)
  
  &pcie1 {
 +	max-link-speed = <1>;
-+	zte,pcie-pre-link-ms = <5500>;
++	zte,pcie-probe-delay-ms = <5000>;
 +	zte,pcie-retrain;
  	status = "okay";
  };
