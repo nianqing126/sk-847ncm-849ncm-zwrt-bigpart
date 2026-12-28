@@ -20,6 +20,9 @@ CONFIG_PACKAGE_zte-iptv-msd=y
 CONFIG_PACKAGE_luci-app-zte-sqm=y
 CONFIG_PACKAGE_luci-i18n-zte-sqm-zh-cn=y
 
+# --- NPU/CCI/NPPT 超频(内置上游 luci-app-zte-oc,保持默认配置,LuCI 可调) ---
+CONFIG_PACKAGE_luci-app-zte-oc=y
+
 # --- UPnP (编译进固件,避开在线 apk 源 librt 缺失;用 nftables 变体避开 iptables 依赖链) ---
 CONFIG_PACKAGE_luci-app-upnp=y
 CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y

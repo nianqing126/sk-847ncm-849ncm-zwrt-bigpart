@@ -8,7 +8,8 @@ name: Build SK-D847N-CM ZWRT (196M bigpart, MT7916 PCIe pinctrl fix)
 #
 # Build = upstream fxfall/ZWRT (origin/next or chosen ref) + default IP +
 # build date/time + 5 built-in apps + (opt-in, default ON) DTS pinctrl fix
-# for the OEM zxboot boot path + PCIe Gen.2 enabled by default (opt-out).
+# for the OEM zxboot boot path + PCIe Gen.2 enabled by default (opt-out) +
+# NPU/CCI/NPPT overclocking (luci-app-zte-oc) enabled by default (opt-out).
 
 on:
   schedule:
@@ -31,14 +32,14 @@ on:
         default: true
         type: boolean
       enable_zte_oc:
-        description: '内置 NPU/CCI/NPPT 超频界面 luci-app-zte-oc（默认关闭超频）'
+        description: '内置 NPU/CCI/NPPT 超频界面 luci-app-zte-oc（默认启用；关闭则不包含超频）'
         required: false
-        default: false
+        default: true
         type: boolean
       changelog:
         description: '本次说明（写入 Release 说明）'
         required: false
-        default: '每日跟随最新源码 + SK-D847N PCIe pinctrl 修复 + Gen.2 默认启用'
+        default: '每日跟随最新源码 + SK-D847N PCIe pinctrl 修复 + Gen.2 默认启用 + NPU 超频默认启用'
         type: string
 
 permissions:
@@ -53,6 +54,7 @@ jobs:
       short: ${{ steps.clone.outputs.short }}
       pciefix: ${{ steps.target.outputs.pciefix }}
       gen2: ${{ steps.target.outputs.gen2 }}
+      oc: ${{ steps.target.outputs.oc }}
     env:
       CCACHE_COMPILERCHECK: content
       CCACHE_SLOPPINESS: file_macro,locale,time_macros
@@ -70,10 +72,13 @@ jobs:
           [ -n "$PCIEFIX" ] || PCIEFIX="true"
           GEN2="${{ inputs.pcie_gen2 }}"
           [ -n "$GEN2" ] || GEN2="true"
+          OC="${{ inputs.enable_zte_oc }}"
+          [ -n "$OC" ] || OC="true"
           echo "ref=$REF" >> "$GITHUB_OUTPUT"
           echo "pciefix=$PCIEFIX" >> "$GITHUB_OUTPUT"
           echo "gen2=$GEN2" >> "$GITHUB_OUTPUT"
-          echo "==> device=d847n, ref=${REF}, pcie_init_order_fix=${PCIEFIX}, pcie_gen2=${GEN2}"
+          echo "oc=$OC" >> "$GITHUB_OUTPUT"
+          echo "==> device=d847n, ref=${REF}, pcie_init_order_fix=${PCIEFIX}, pcie_gen2=${GEN2}, enable_zte_oc=${OC}"
 
       - name: Free disk space on runner
         run: |
@@ -161,7 +166,7 @@ jobs:
 
       - name: Select d847n + 5 built-in apps via .config, then make defconfig
         env:
-          ENABLE_OC: ${{ inputs.enable_zte_oc }}
+          ENABLE_OC: ${{ steps.target.outputs.oc }}
         run: |
           cd build/zwrt
           ./scripts/feeds update -a
@@ -208,7 +213,7 @@ jobs:
         env:
           PCIEFIX: ${{ steps.target.outputs.pciefix }}
           PCIE_GEN2: ${{ steps.target.outputs.gen2 }}
-          ENABLE_OC: ${{ inputs.enable_zte_oc }}
+          ENABLE_OC: ${{ steps.target.outputs.oc }}
         run: |
           cd build/zwrt
           mkdir -p package/base-files/files/etc/uci-defaults
@@ -282,7 +287,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.version }}
-          name: SK-D847N-CM ${{ needs.build.outputs.pciefix == 'true' && '【MT7916 PCIe pinctrl 修复' || '【纯上游对照' }}${{ needs.build.outputs.gen2 == 'true' && ' + Gen.2 默认】' || ' + Gen.1】' }} ${{ steps.ver.outputs.version }}
+          name: SK-D847N-CM ${{ needs.build.outputs.pciefix == 'true' && '【MT7916 PCIe pinctrl 修复' || '【纯上游对照' }}${{ needs.build.outputs.gen2 == 'true' && ' + Gen.2 默认】' || ' + Gen.1】' }}${{ needs.build.outputs.oc == 'true' && ' + NPU 超频' || '' }} ${{ steps.ver.outputs.version }}
           body: |
             ## SK-D847N-CM 独立工作流构建（${{ needs.build.outputs.pciefix == 'true' && '含 MT7916 PCIe pinctrl 根因修复' || '纯上游对照，未应用 PCIe 修复' }}${{ needs.build.outputs.gen2 == 'true' && ' + PCIe Gen.2（默认）' || ' + PCIe Gen.1' }}）
             机型：`d847n`（SK-D847N-CM）；上游基线：`fxfall/ZWRT` @ `${{ needs.build.outputs.short }}`（完整 SHA 见 BASELINE.txt）。
@@ -290,6 +295,7 @@ jobs:
 
             ${{ needs.build.outputs.pciefix == 'true' && '**本机构建专用补丁**（仅一处 DTS 补丁 `zwrt/devices/d847n/patches/dts/243-dts-d847n-pcie-init-order.patch`）：给 `&pcie0` 设置默认 `pinctrl-0 = <&pcie0_pins &pcie1_pins>`，把 `p4-2..p4-5` 从 GPIO 复用切回 PCIe PERST# 硬件复用，内核 pinctrl 核心在 PCIe 驱动 probe 前自动生效，冷启/软重启均有效；`pcie1` 保留 `zte,pcie-retrain`。不改内核驱动、不改 `CONFIG_CMDLINE`、不改 U-Boot / `bootcmd`，保持原厂 `zxboot` 直启 `kernel1 #conf@133`。' || '本次关闭 PCIe 修复，用于 A/B 对照。' }}
             ${{ needs.build.outputs.gen2 == 'true' && '**Gen.2 默认启用**：把 `&pcie0`/`&pcie1` 的 `max-link-speed` 提到 `<2>`，两口均实测 5.0 GT/s Gen.2 x1、首启+软重启稳定；如需回退 Gen.1，手动触发时关闭 `pcie_gen2`。' || '**Gen.1 限速版**：两口 `max-link-speed = <1>`（2.5 GT/s）。' }}
+            ${{ needs.build.outputs.oc == 'true' && '**NPU 超频默认启用**：内置上游 `luci-app-zte-oc`（保持上游默认配置，可在 LuCI「系统」菜单调节）；如需不含超频，手动触发时关闭 `enable_zte_oc`。' || '本次未内置 `luci-app-zte-oc`（关闭 NPU 超频）。' }}
 
             刷机：`tftpboot 0x88000000 sk-d847n-${{ steps.ver.outputs.version }}-initramfs.itb` →
             `bootm 0x88000000#conf@133`，进内存版后 `sysupgrade -n sk-d847n-${{ steps.ver.outputs.version }}-sysupgrade.bin`。

@@ -74,6 +74,8 @@ legacy/                          # 旧共享 build.yml / overlay.common / patche
 | `build-d847n.yml` | `0 20 * * *` | 每天 04:00 | SK-D847N-CM | `192.168.10.1/24` |
 | `build-d849n.yml` | `0 21 * * *` | 每天 05:00 | SK-D849N-CM | `192.168.20.1/24` |
 
-手动触发 `workflow_dispatch` 时直接在对应机型的工作流上点 Run workflow，可选 `zwrt_ref`、`enable_zte_oc`、`changelog`；`build-d847n.yml` 另有 `pcie_init_order_fix`（默认 `true`）。
+两个机型均默认启用 PCIe Gen.2（`pcie_gen2=true`）与 NPU/CCI/NPPT 超频（`enable_zte_oc=true`，内置上游 `luci-app-zte-oc`，保持上游默认配置，可在 LuCI「系统」菜单调节；关闭则不含超频，版本号不带 `-oc` 后缀）。NPU 超频与 849n-cu 仓库一致。
+
+手动触发 `workflow_dispatch` 时直接在对应机型的工作流上点 Run workflow，可选 `zwrt_ref`、`pcie_gen2`、`enable_zte_oc`、`changelog`；`build-d847n.yml` 另有 `pcie_init_order_fix`（默认 `true`）。
 
 ccache 已启用（`CONFIG_DEVEL=y` + `CONFIG_CCACHE=y`，`CCACHE_COMPILERCHECK=content`），缓存按机型完全隔离。
