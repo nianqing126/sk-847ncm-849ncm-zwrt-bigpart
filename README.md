@@ -20,8 +20,7 @@ zwrt/
     d847n/
       overlay/                   # d847n 板级 DTS/mk/network/caldata
       patches/
-        kernel-7.3/243-*.patch   # 仅 d847n 的内核驱动补丁（默认启用）
-        dts/243-*.patch          # 仅 d847n 的板级 DTS 补丁
+        dts/243-*.patch          # 仅 d847n 的板级 DTS pinctrl 根因修复补丁
     d849n/
       overlay/                   # d849n 板级 DTS/mk/network/caldata
       patches/                   # 默认空（纯上游）
@@ -34,15 +33,14 @@ legacy/                          # 旧共享 build.yml / overlay.common / patche
 - `build-d849n.yml` 的 cache key 前缀 `zwrt-d849n-`、Release tag 前缀 `d849n-v`、artifact `fw-d849n`；
 - 任一工作流的修改只影响自身 `hashFiles()` 和自身 ccache，不会触发对方重编或失败。
 
-## SK-D847N-CM 的 PCIe 初始化顺序修复（仅 d847n）
+## SK-D847N-CM 的 PCIe pinctrl 根因修复（仅 d847n）
 
-原厂 `zxboot` 引导路径下，`pcie0`（`14c3:790a` 从 HIF）先于 `pcie1`（`14c3:7906` 主 HIF）探测并训练 Gen.2，导致共享 SerDes/PHY 扰动 pcie1，LTSSM 卡在 `POLL_ACTIVE` 而无无线；内存版手动 `bootm` 因探测时机后移（1.485s → 6.54s）两口 Gen.1 稳定成功。
+原厂 `zxboot` 引导路径下，`pcie1`（主 HIF `14c3:7906`）无链路导致无无线。根因是 ZWRT `zx279133.dtsi` 虽定义了 `pcie0_pins`(p4-2/p4-3) 与 `pcie1_pins`(p4-4/p4-5)，但板级 DTS 未引用，导致 pinmux 寄存器 `0x10e20010` 上电/复位默认 `0xf5`（这些脚留在 GPIO 复用），`pcie1` 的 PERST#/链路控制脚不受控，LTSSM 在开启后 15ms 内卡进 `POLL_COMPLIANCE (0x03)`，常规 PERST/SerDes 重训与内核 probe 延时都无法恢复。
 
-`build-d847n.yml` 默认应用 `zwrt/devices/d847n/patches/` 下两处补丁，复现内存版的成功时序，**不改 U-Boot / `bootcmd`**：
-- `243-pci-zx279133-mt7916-init-order.patch`：新增 opt-in DT 属性 `zte,pcie-pre-link-ms`（在指定端口 `start_link()` 起始处、`LTSSM_EN`/`PERST#` 操作前延时指定毫秒数，默认 0 不影响其他板子）；
-- `243-dts-d847n-pcie-init-order.patch`：保持默认 `pcie0` → `pcie1` 顺序，两口 `max-link-speed = <1>`，`pcie1` 标 `zte,pcie-pre-link-ms = <5500>; zte,pcie-retrain;` 使 `pcie1` 首次链路训练落在内核约 7.7s（实测成功的手动 `bootm` 路径 `pcie1` 在 7.19s 一次点亮；`pcie1` 早于约 6.6s 的训练及重训全部失败）。
+`build-d847n.yml` 默认只应用一处补丁，**不改内核驱动、不改 `CONFIG_CMDLINE`、不改 U-Boot / `bootcmd`**：
+- `zwrt/devices/d847n/patches/dts/243-dts-d847n-pcie-init-order.patch`：给 `&pcie0` 设置默认 `pinctrl-0 = <&pcie0_pins &pcie1_pins>`，内核 pinctrl 核心在 PCIe 驱动 probe 前自动把 `p4-2..p4-5` 切回 PCIe 复用；同时两口保持 `max-link-speed = <1>`、`pcie1` 保留 `zte,pcie-retrain`。实测首启与软重启均在 ~2.2s 内完成 `pcie1` Gen.1 link up，双频 AP 正常。
 
-手动触发时把 `pcie_init_order_fix` 设为 `false` 可作纯上游 A/B 对照。`build-d849n.yml` **不包含也不读取**这两个补丁，849n 保持上游原样。
+手动触发时把 `pcie_init_order_fix` 设为 `false` 可作纯上游 A/B 对照。`build-d849n.yml` **不包含也不读取**此补丁，849n 保持上游原样。
 
 ## 分区方案（196 MiB 大分区，清原厂）
 
@@ -75,6 +73,6 @@ legacy/                          # 旧共享 build.yml / overlay.common / patche
 | `build-d847n.yml` | `0 20 * * *` | 每天 04:00 | SK-D847N-CM | `192.168.10.1/24` |
 | `build-d849n.yml` | `0 21 * * *` | 每天 05:00 | SK-D849N-CM | `192.168.20.1/24` |
 
-手动触发 `workflow_dispatch` 时直接在对应机型的工作流上点 Run workflow，可选 `zwrt_ref`、`drop_pcie_bus_safe`、`enable_zte_oc`、`changelog`；`build-d847n.yml` 另有 `pcie_init_order_fix`（默认 `true`）。
+手动触发 `workflow_dispatch` 时直接在对应机型的工作流上点 Run workflow，可选 `zwrt_ref`、`enable_zte_oc`、`changelog`；`build-d847n.yml` 另有 `pcie_init_order_fix`（默认 `true`）。
 
 ccache 已启用（`CONFIG_DEVEL=y` + `CONFIG_CCACHE=y`，`CCACHE_COMPILERCHECK=content`），缓存按机型完全隔离。

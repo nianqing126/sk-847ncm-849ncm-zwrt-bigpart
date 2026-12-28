@@ -1,4 +1,4 @@
-name: Build SK-D847N-CM ZWRT (196M bigpart, MT7916 PCIe init-order fix)
+name: Build SK-D847N-CM ZWRT (196M bigpart, MT7916 PCIe pinctrl fix)
 
 # Skyworth SK-D847N-CM dedicated workflow. Fully isolated from SK-D849N-CM:
 #   - own schedule (04:00 CST), own cache namespace, own Release tag prefix
@@ -6,9 +6,9 @@ name: Build SK-D847N-CM ZWRT (196M bigpart, MT7916 PCIe init-order fix)
 #   - own patches: zwrt/devices/d847n/patches/
 #   - no reference to d849n, no shared mutable build inputs
 #
-# Build = pure upstream fxfall/ZWRT (origin/next or chosen ref) + default IP +
-# build date/time + 5 built-in apps + (opt-in, default ON) MT7916 PCIe
-# init-order fix for the OEM zxboot boot path.
+# Build = upstream fxfall/ZWRT (origin/next or chosen ref) + default IP +
+# build date/time + 5 built-in apps + (opt-in, default ON) DTS pinctrl fix
+# for the OEM zxboot boot path.
 
 on:
   schedule:
@@ -21,14 +21,9 @@ on:
         default: 'latest'
         type: string
       pcie_init_order_fix:
-        description: '应用 SK-D847N 专用 PCIe 初始化顺序修复（仅本机型，默认开启）'
+        description: '应用 SK-D847N 专用 PCIe pinctrl 根因修复（仅本机型，默认开启）'
         required: false
         default: true
-        type: boolean
-      drop_pcie_bus_safe:
-        description: 'A/B 测试：仅从 CONFIG_CMDLINE 去掉 pci=pcie_bus_safe'
-        required: false
-        default: false
         type: boolean
       enable_zte_oc:
         description: '内置 NPU/CCI/NPPT 超频界面 luci-app-zte-oc（默认关闭超频）'
@@ -125,25 +120,12 @@ jobs:
           echo "short=$(git -C build/zwrt rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
           echo "ref=${ZWRT_REF:-latest}" >> "$GITHUB_OUTPUT"
 
-      - name: A/B test — drop ONLY pci=pcie_bus_safe from CONFIG_CMDLINE
-        if: inputs.drop_pcie_bus_safe
-        run: |
-          cd build/zwrt
-          F=target/linux/zte/zx279133/config-7.3
-          echo "=== before ==="
-          grep -n 'CONFIG_CMDLINE=' "$F"
-          sed -i 's/ pci=pcie_bus_safe//' "$F"
-          echo "=== after ==="
-          grep -n 'CONFIG_CMDLINE=' "$F"
-
-      - name: Apply SK-D847N-only MT7916 PCIe init-order fix
+      - name: Apply SK-D847N-only MT7916 PCIe pinctrl fix
         if: steps.target.outputs.pciefix == 'true'
         run: |
           cd build/zwrt
-          # Kernel patch is applied by OpenWrt build after 242-pci-zx279133-pcie.patch
-          cp "${GITHUB_WORKSPACE}/zwrt/devices/d847n/patches/kernel-7.3/243-pci-zx279133-mt7916-init-order.patch" \
-             target/linux/zte/patches-7.3/
-          # Board DTS patch applies directly to upstream d847n DTS in ZWRT tree
+          # Board DTS patch applies directly to upstream d847n DTS in ZWRT tree;
+          # no kernel driver patch, no probe delay, no CONFIG_CMDLINE change.
           git apply "${GITHUB_WORKSPACE}/zwrt/devices/d847n/patches/dts/243-dts-d847n-pcie-init-order.patch"
           echo "=== DTS diff ==="
           git diff -- target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d847n.dts
@@ -198,7 +180,6 @@ jobs:
         id: customize
         env:
           PCIEFIX: ${{ steps.target.outputs.pciefix }}
-          DROP_PCIESAFE: ${{ inputs.drop_pcie_bus_safe }}
           ENABLE_OC: ${{ inputs.enable_zte_oc }}
         run: |
           cd build/zwrt
@@ -209,7 +190,6 @@ jobs:
 
           VER="d847n-v$(TZ=Asia/Shanghai date '+%Y%m%d-%H%M')"
           [ "$PCIEFIX" = "true" ] && VER="${VER}-pciefix"
-          [ "$DROP_PCIESAFE" = "true" ] && VER="${VER}-nopcie"
           [ "$ENABLE_OC" = "true" ] && VER="${VER}-oc"
           STAMP="$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M') CST"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
@@ -273,13 +253,13 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.version }}
-          name: SK-D847N-CM ${{ needs.build.outputs.pciefix == 'true' && '【MT7916 PCIe 初始化顺序修复】' || '【纯上游对照】' }} ${{ steps.ver.outputs.version }}
+          name: SK-D847N-CM ${{ needs.build.outputs.pciefix == 'true' && '【MT7916 PCIe pinctrl 修复】' || '【纯上游对照】' }} ${{ steps.ver.outputs.version }}
           body: |
-            ## SK-D847N-CM 独立工作流构建（${{ needs.build.outputs.pciefix == 'true' && '含 MT7916 PCIe 初始化顺序修复' || '纯上游对照，未应用 PCIe 修复' }}）
+            ## SK-D847N-CM 独立工作流构建（${{ needs.build.outputs.pciefix == 'true' && '含 MT7916 PCIe pinctrl 根因修复' || '纯上游对照，未应用 PCIe 修复' }}）
             机型：`d847n`（SK-D847N-CM）；上游基线：`fxfall/ZWRT` @ `${{ needs.build.outputs.short }}`（完整 SHA 见 BASELINE.txt）。
             默认 LAN IP：`192.168.10.1/24`（来自 `files/d847n/99-zz-default-network`）。
 
-            ${{ needs.build.outputs.pciefix == 'true' && '**本机构建专用补丁**（仅 `zwrt/devices/d847n/patches/`）：根因修复为 DTS pinctrl 复用——`243-dts-d847n-pcie-init-order.patch` 给 `&pcie0` 设置默认 `pinctrl-0 = <&pcie0_pins &pcie1_pins>`（将 `p4-2..p4-5` 从 GPIO 复用改为 PCIe PERST# 硬件复用，驱动 pinctrl 核心在 probe 前自动生效，冷启/软重启均有效），保留两口 Gen.1 与 `pcie1` 的 `zte,pcie-retrain`，默认无 probe 延时。不改 U-Boot / `bootcmd`，保持原厂 `zxboot` 直启 `kernel1 #conf@133`。' || '本次关闭 PCIe 修复，用于 A/B 对照。' }}
+            ${{ needs.build.outputs.pciefix == 'true' && '**本机构建专用补丁**（仅一处 DTS 补丁 `zwrt/devices/d847n/patches/dts/243-dts-d847n-pcie-init-order.patch`）：给 `&pcie0` 设置默认 `pinctrl-0 = <&pcie0_pins &pcie1_pins>`，把 `p4-2..p4-5` 从 GPIO 复用切回 PCIe PERST# 硬件复用，内核 pinctrl 核心在 PCIe 驱动 probe 前自动生效，冷启/软重启均有效；保留两口 Gen.1 与 `pcie1` 的 `zte,pcie-retrain`。不改内核驱动、不改 `CONFIG_CMDLINE`、不改 U-Boot / `bootcmd`，保持原厂 `zxboot` 直启 `kernel1 #conf@133`。' || '本次关闭 PCIe 修复，用于 A/B 对照。' }}
 
             刷机：`tftpboot 0x88000000 sk-d847n-${{ steps.ver.outputs.version }}-initramfs.itb` →
             `bootm 0x88000000#conf@133`，进内存版后 `sysupgrade -n sk-d847n-${{ steps.ver.outputs.version }}-sysupgrade.bin`。
