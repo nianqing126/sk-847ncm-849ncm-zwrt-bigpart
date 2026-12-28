@@ -1,32 +1,42 @@
 From: ZWRT Project <dev@zwrt.local>
 Subject: [PATCH] arm64: dts: zte: sk-d849n: mux PCIe PERST pins via pinctrl
 
-Root cause of pcie1 (MT7916 master HIF 14c3:7906) failing LTSSM while
-pcie0 (slave HIF 14c3:790a) links fine:
+Apply both groups on &pcie0 via default state (applied before pcie0 shared
+SerDes init), but override them to keep only p4-2 (pcie0_pins) and p4-4
+(pcie1_pins): p4-3 (pin 59 = gpio3.15 = led-pon) and p4-5 (pin 61 = gpio4.1
+= led-wlan) are front-panel GPIO LEDs in the same DTS, and pinctrl .strict =
+true + gpiochip_generic_request would abort leds-gpio with -EINVAL (-22) if
+those two pins were claimed by PCIe. Final PINMUX 0x10e20010 = 0xa5 (bits 4
+and 6 cleared; bits 5 and 7 stay 1 for LEDs), vs 0xf5 reset default.
+Keep the conservative Gen.1 cap for upstream and pcie1 zte,pcie-retrain for
+stability; the release workflow raises max-link-speed to <2> (Gen.2) by
+default after real-device validation. Drop the 5000 ms probe delay.
 
-OEM pinctrl groups pcie0_pins (p4-2/p4-3) and pcie1_pins (p4-4/p4-5) are
-pin-mux function 0 for PCIe (mux=1 is GPIO), and OEM U-Boot FDT assigns
-both groups to the PCIe controllers. ZWRT d847n dts never applied either
-group, leaving p4-2..p4-5 in GPIO mux (PINMUX reg 0x10e20010 = 0xf5).
-Consequently controller PERST#/link-pin control on p4-4/p4-5 never reached
-the master HIF and pcie1 LTSSM entered POLL_COMPLIANCE (ltssm=0x03) within
-15 ms of every start and stayed wedged across PERST/SerDes retries.
-
-Reproduced in U-Boot: setting 0x10e20010 bits 4..7 to 0 (0xf5 -> 0x05)
-makes pcie1 link Gen.1 x1 in ~124 ms (L0, LINK_UP=1), and with p4-2/3 also
-muxed pcie0 links too and Linux enumerates 14c3:790a + 14c3:7906 with both
-2.4G and 5G AP interfaces up. Warm SoC reboot resets pinmux to GPIO, so the
-fix must live in Linux DTS rather than a one-off U-Boot mw.l.
-
-Apply both groups on &pcie0 via default state (disjoint pin sets, no strict
-pinctrl conflict; applied before pcie0 shared SerDes init). Keep the
-conservative Gen.1 cap for upstream and pcie1 zte,pcie-retrain for stability;
-the release workflow raises max-link-speed to <2> (Gen.2) by default after
-real-device validation. Drop the 5000 ms probe delay.
-
---- a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d849n.dts
-+++ b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d849n.dts
-@@ -389,6 +389,9 @@
+diff --git a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-d849n.dts b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-d849n.dts
+index 55adf84..881f0c5 100644
+--- a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-d849n.dts
++++ b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-d849n.dts
+@@ -238,6 +238,19 @@
+ 	pins = "p0-13";
+ };
+ 
++/*
++ * Release p4-3 (pin 59 = gpio3.15 = led-pon) and p4-5 (pin 61 = gpio4.1 =
++ * led-wlan) from the PCIe pin groups to avoid .strict pinctrl conflict with
++ * leds-gpio; keep only p4-2 / p4-4 muxed to PCIe (0x10e20010 = 0xa5).
++ */
++&pcie0_pins {
++	pins = "p4-2";
++};
++
++&pcie1_pins {
++	pins = "p4-4";
++};
++
+ /*
+  * Realtek RTL8226 / RTL8221B C45 2.5G PHY at MDIO1 address 5 (verified by OEM
+  * pon_plat mdio_8226_id=1 and rlt8226b.ko .data+0x4=0x05; pure MDIO soft-reset
+@@ -389,6 +402,9 @@
  };
  
  &pcie0 {
@@ -36,7 +46,7 @@ real-device validation. Drop the 5000 ms probe delay.
  	status = "okay";
  };
  
-@@ -397,6 +400,8 @@
+@@ -397,6 +413,8 @@
  };
  
  &pcie1 {

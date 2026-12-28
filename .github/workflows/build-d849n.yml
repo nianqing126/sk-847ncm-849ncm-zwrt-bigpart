@@ -335,7 +335,7 @@ jobs:
             机型：`d849n`（SK-D849N-CM）；上游基线：`fxfall/ZWRT` @ `${{ needs.build.outputs.short }}`（完整 SHA 见 BASELINE.txt）。
             默认 LAN IP：`192.168.20.1/24`（来自 `files/d849n/99-zz-default-network`）。
 
-            与 SK-D847N-CM 硬件一致（ZX279133 + MT7916AN + 196M `zxboot-ubi`），板级 DTS/mk 由上游 d847n 文件直接派生、仅改机型标识，因此同样应用与上游 PR #674 同源的最小 pinctrl 修复：`243-dts-d849n-pcie-pinctrl.patch`（`&pcie0` 默认 `pinctrl-0 = <&pcie0_pins &pcie1_pins>`、`&pcie1` 保留 `zte,pcie-retrain`）。若上游已合入该修复则自动跳过，不重复应用。
+            与 SK-D847N-CM 硬件一致（ZX279133 + MT7916AN + 196M `zxboot-ubi`），板级 DTS/mk 由上游 d847n 文件直接派生、仅改机型标识，因此同样应用同源最小 pinctrl 修复：`243-dts-d849n-pcie-pinctrl.patch`（`&pcie0` 默认 `pinctrl-0 = <&pcie0_pins &pcie1_pins>`，并覆写只保留 `p4-2`/`p4-4` 给 PCIe，释放 `p4-3`/`p4-5` 给 `led-pon`/`led-wlan`，`0x10e20010 = 0xa5`；`&pcie1` 保留 `zte,pcie-retrain`）。若上游已合入则自动跳过，不重复应用。
             **Gen.2 默认启用**：两口 `max-link-speed = <2>`（与 d847n `d847n-v20261228-1755-pciefix-gen2` 同配置，实测 5.0 GT/s Gen.2 x1 首启+软重启稳定）；如需回退 Gen.1，手动触发时关闭 `pcie_gen2`。
             ${{ needs.build.outputs.oc == 'true' && '**NPU 超频默认启用**：内置上游 `luci-app-zte-oc`（保持上游默认配置，可在 LuCI「系统」菜单调节）；如需不含超频，手动触发时关闭 `enable_zte_oc`。' || '本次未内置 `luci-app-zte-oc`（关闭 NPU 超频）。' }}
             零内核驱动补丁、无 probe 延时、不改 U-Boot / `bootcmd`；无线加速（WOE 0-CPU offload + HW BA Reorder）、分区布局、驱动与校准完全跟随上游源码默认。
