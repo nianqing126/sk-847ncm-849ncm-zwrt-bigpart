@@ -107,8 +107,14 @@ jobs:
         env:
           ZWRT_REF: ${{ steps.target.outputs.ref }}
         run: |
-          mkdir -p build
+          mkdir -p build /tmp/zwrt-cache-preserve
+          if [ -d build/zwrt/dl ]; then mv build/zwrt/dl /tmp/zwrt-cache-preserve/dl; fi
+          if [ -d build/zwrt/.ccache ]; then mv build/zwrt/.ccache /tmp/zwrt-cache-preserve/.ccache; fi
+          rm -rf build/zwrt
           git clone https://github.com/fxfall/ZWRT.git build/zwrt
+          mkdir -p build/zwrt
+          if [ -d /tmp/zwrt-cache-preserve/dl ]; then mv /tmp/zwrt-cache-preserve/dl build/zwrt/dl; fi
+          if [ -d /tmp/zwrt-cache-preserve/.ccache ]; then mv /tmp/zwrt-cache-preserve/.ccache build/zwrt/.ccache; fi
           if [ "$ZWRT_REF" = "latest" ] || [ "$ZWRT_REF" = "next" ]; then
             git -C build/zwrt checkout -f origin/next
           elif [ -n "$ZWRT_REF" ]; then
