@@ -38,9 +38,10 @@ legacy/                          # 旧共享 build.yml / overlay.common / patche
 原厂 `zxboot` 引导路径下，`pcie1`（主 HIF `14c3:7906`）无链路导致无无线。根因是 ZWRT `zx279133.dtsi` 虽定义了 `pcie0_pins`(p4-2/p4-3) 与 `pcie1_pins`(p4-4/p4-5)，但板级 DTS 未引用，导致 pinmux 寄存器 `0x10e20010` 上电/复位默认 `0xf5`（这些脚留在 GPIO 复用），`pcie1` 的 PERST#/链路控制脚不受控，LTSSM 在开启后 15ms 内卡进 `POLL_COMPLIANCE (0x03)`，常规 PERST/SerDes 重训与内核 probe 延时都无法恢复。
 
 `build-d847n.yml` 默认只应用一处补丁，**不改内核驱动、不改 `CONFIG_CMDLINE`、不改 U-Boot / `bootcmd`**：
-- `zwrt/devices/d847n/patches/dts/243-dts-d847n-pcie-init-order.patch`：给 `&pcie0` 设置默认 `pinctrl-0 = <&pcie0_pins &pcie1_pins>`，内核 pinctrl 核心在 PCIe 驱动 probe 前自动把 `p4-2..p4-5` 切回 PCIe 复用；同时两口保持 `max-link-speed = <1>`、`pcie1` 保留 `zte,pcie-retrain`。实测首启与软重启均在 ~2.2s 内完成 `pcie1` Gen.1 link up，双频 AP 正常。
+- `zwrt/devices/d847n/patches/dts/243-dts-d847n-pcie-init-order.patch`：给 `&pcie0` 设置默认 `pinctrl-0 = <&pcie0_pins &pcie1_pins>`，内核 pinctrl 核心在 PCIe 驱动 probe 前自动把 `p4-2..p4-5` 切回 PCIe 复用；`pcie1` 保留 `zte,pcie-retrain`。
+- **Gen.2 默认启用**：工作流在应用补丁后把两口 `max-link-speed` 提到 `<2>`（5.0 GT/s Gen.2 x1，首启+软重启实测稳定）；手动触发时关闭 `pcie_gen2` 可回退 Gen.1 限速，关闭 `pcie_init_order_fix` 可作纯上游 A/B 对照。
 
-手动触发时把 `pcie_init_order_fix` 设为 `false` 可作纯上游 A/B 对照。`build-d849n.yml` **不包含也不读取**此补丁，849n 保持上游原样。
+`build-d849n.yml` 对硬件一致的 SK-D849N-CM 应用同源幂等补丁 `zwrt/devices/d849n/patches/243-dts-d849n-pcie-pinctrl.patch`，同样默认启用 Gen.2。
 
 ## 分区方案（196 MiB 大分区，清原厂）
 

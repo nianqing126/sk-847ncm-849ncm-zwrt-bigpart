@@ -10,7 +10,8 @@ name: Build SK-D849N-CM ZWRT (196M bigpart, PCIe pinctrl fix)
 # zx279133-skyworth-sk-d847n.dts / skyworth_sk-d847n.mk, changing ONLY
 # model / compatible / device name. Same hardware as d847n (ZX279133 +
 # MT7916AN + 196M zxboot-ubi), so the same minimal PCIe PERST pinctrl
-# fix is applied (idempotently) to prevent pcie1 POLL_COMPLIANCE no-wifi.
+# fix is applied (idempotently) to prevent pcie1 POLL_COMPLIANCE no-wifi,
+# and PCIe Gen.2 is enabled by default (opt-out).
 
 on:
   schedule:
@@ -22,6 +23,11 @@ on:
         required: false
         default: 'latest'
         type: string
+      pcie_gen2:
+        description: '默认启用 PCIe Gen.2（两口 max-link-speed=<2>）；关闭则回退 Gen.1 稳定限速'
+        required: false
+        default: true
+        type: boolean
       drop_pcie_bus_safe:
         description: 'A/B 测试：仅从 CONFIG_CMDLINE 去掉 pci=pcie_bus_safe'
         required: false
@@ -35,7 +41,7 @@ on:
       changelog:
         description: '本次说明（写入 Release 说明）'
         required: false
-        default: '每日跟随最新源码 + PCIe PERST pinctrl 修复 + 默认 IP + 内置 UPnP/IPTV/Mesh/SQM/FlowProxy'
+        default: '每日跟随最新源码 + PCIe PERST pinctrl 修复 + Gen.2 默认启用 + 默认 IP + 内置 UPnP/IPTV/Mesh/SQM/FlowProxy'
         type: string
 
 permissions:
@@ -48,6 +54,7 @@ jobs:
       version: ${{ steps.customize.outputs.version }}
       ref: ${{ steps.clone.outputs.ref }}
       short: ${{ steps.clone.outputs.short }}
+      gen2: ${{ steps.target.outputs.gen2 }}
     env:
       CCACHE_COMPILERCHECK: content
       CCACHE_SLOPPINESS: file_macro,locale,time_macros
@@ -57,12 +64,15 @@ jobs:
       - name: Checkout this repo (for d849n-only files)
         uses: actions/checkout@v4
 
-      - name: Resolve baseline (d849n only)
+      - name: Resolve baseline & Gen2 flag (d849n only)
         id: target
         run: |
           REF="${{ inputs.zwrt_ref || 'latest' }}"
+          GEN2="${{ inputs.pcie_gen2 }}"
+          [ -n "$GEN2" ] || GEN2="true"
           echo "ref=$REF" >> "$GITHUB_OUTPUT"
-          echo "==> device=d849n, ref=${REF}"
+          echo "gen2=$GEN2" >> "$GITHUB_OUTPUT"
+          echo "==> device=d849n, ref=${REF}, pcie_gen2=${GEN2}"
 
       - name: Free disk space on runner
         run: |
@@ -179,6 +189,18 @@ jobs:
             cp "$p" target/linux/zte/patches-7.3/
           done
 
+      - name: Enable PCIe Gen.2 by default — raise max-link-speed to <2>
+        if: steps.target.outputs.gen2 == 'true'
+        run: |
+          cd build/zwrt
+          F=target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d849n.dts
+          grep -n 'max-link-speed' "$F"
+          sed -i 's/max-link-speed = <1>/max-link-speed = <2>/g' "$F"
+          echo "=== after ==="
+          grep -n 'max-link-speed' "$F"
+          echo "=== d849n PCIe nodes ==="
+          sed -n '/^&pcie0 {/,/^};/p; /^&pcie1 {/,/^};/p' "$F"
+
       - name: Select d849n + 5 built-in apps via .config, then make defconfig
         env:
           ENABLE_OC: ${{ inputs.enable_zte_oc }}
@@ -226,6 +248,7 @@ jobs:
       - name: Apply d849n customizations (default IP + LuCI build date)
         id: customize
         env:
+          PCIE_GEN2: ${{ steps.target.outputs.gen2 }}
           DROP_PCIESAFE: ${{ inputs.drop_pcie_bus_safe }}
           ENABLE_OC: ${{ inputs.enable_zte_oc }}
         run: |
@@ -236,6 +259,7 @@ jobs:
           chmod +x package/base-files/files/etc/uci-defaults/99-zz-default-network
 
           VER="d849n-v$(TZ=Asia/Shanghai date '+%Y%m%d-%H%M')"
+          [ "$PCIE_GEN2" = "true" ] && VER="${VER}-gen2"
           [ "$DROP_PCIESAFE" = "true" ] && VER="${VER}-nopcie"
           [ "$ENABLE_OC" = "true" ] && VER="${VER}-oc"
           STAMP="$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M') CST"
@@ -300,13 +324,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.version }}
-          name: SK-D849N-CM 【最新源码 + PCIe pinctrl 修复】 ${{ steps.ver.outputs.version }}
+          name: SK-D849N-CM 【最新源码 + PCIe pinctrl 修复 + Gen.2 默认】 ${{ steps.ver.outputs.version }}
           body: |
-            ## SK-D849N-CM 独立工作流构建（最新源码 + 同源 PCIe pinctrl 修复）
+            ## SK-D849N-CM 独立工作流构建（最新源码 + 同源 PCIe pinctrl 修复 + Gen.2 默认）
             机型：`d849n`（SK-D849N-CM）；上游基线：`fxfall/ZWRT` @ `${{ needs.build.outputs.short }}`（完整 SHA 见 BASELINE.txt）。
             默认 LAN IP：`192.168.20.1/24`（来自 `files/d849n/99-zz-default-network`）。
 
-            与 SK-D847N-CM 硬件一致（ZX279133 + MT7916AN + 196M `zxboot-ubi`），板级 DTS/mk 由上游 d847n 文件直接派生、仅改机型标识，因此同样应用与上游 PR #674 同源的最小 pinctrl 修复：`243-dts-d849n-pcie-pinctrl.patch`（`&pcie0` 默认 `pinctrl-0 = <&pcie0_pins &pcie1_pins>`、两口 `max-link-speed = <1>`、`&pcie1` 保留 `zte,pcie-retrain`）。若上游已合入该修复则自动跳过，不重复应用。
+            与 SK-D847N-CM 硬件一致（ZX279133 + MT7916AN + 196M `zxboot-ubi`），板级 DTS/mk 由上游 d847n 文件直接派生、仅改机型标识，因此同样应用与上游 PR #674 同源的最小 pinctrl 修复：`243-dts-d849n-pcie-pinctrl.patch`（`&pcie0` 默认 `pinctrl-0 = <&pcie0_pins &pcie1_pins>`、`&pcie1` 保留 `zte,pcie-retrain`）。若上游已合入该修复则自动跳过，不重复应用。
+            **Gen.2 默认启用**：两口 `max-link-speed = <2>`（与 d847n `d847n-v20261228-1755-pciefix-gen2` 同配置，实测 5.0 GT/s Gen.2 x1 首启+软重启稳定）；如需回退 Gen.1，手动触发时关闭 `pcie_gen2`。
             零内核驱动补丁、无 probe 延时、不改 U-Boot / `bootcmd`；无线加速（WOE 0-CPU offload + HW BA Reorder）、分区布局、驱动与校准完全跟随上游源码默认。
 
             刷机：`tftpboot 0x88000000 sk-d849n-${{ steps.ver.outputs.version }}-initramfs.itb` →

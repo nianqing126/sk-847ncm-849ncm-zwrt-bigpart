@@ -8,7 +8,7 @@ name: Build SK-D847N-CM ZWRT (196M bigpart, MT7916 PCIe pinctrl fix)
 #
 # Build = upstream fxfall/ZWRT (origin/next or chosen ref) + default IP +
 # build date/time + 5 built-in apps + (opt-in, default ON) DTS pinctrl fix
-# for the OEM zxboot boot path.
+# for the OEM zxboot boot path + PCIe Gen.2 enabled by default (opt-out).
 
 on:
   schedule:
@@ -26,9 +26,9 @@ on:
         default: true
         type: boolean
       pcie_gen2:
-        description: '测试版：在 pinctrl 修复基础上把两口 max-link-speed 提到 Gen.2（默认关闭，保持稳定 Gen.1）'
+        description: '默认启用 PCIe Gen.2（两口 max-link-speed=<2>）；关闭则回退 Gen.1 稳定限速'
         required: false
-        default: false
+        default: true
         type: boolean
       enable_zte_oc:
         description: '内置 NPU/CCI/NPPT 超频界面 luci-app-zte-oc（默认关闭超频）'
@@ -38,7 +38,7 @@ on:
       changelog:
         description: '本次说明（写入 Release 说明）'
         required: false
-        default: '每日跟随最新源码 + SK-D847N 专用 PCIe 初始化顺序修复'
+        default: '每日跟随最新源码 + SK-D847N PCIe pinctrl 修复 + Gen.2 默认启用'
         type: string
 
 permissions:
@@ -69,7 +69,7 @@ jobs:
           PCIEFIX="${{ inputs.pcie_init_order_fix }}"
           [ -n "$PCIEFIX" ] || PCIEFIX="true"
           GEN2="${{ inputs.pcie_gen2 }}"
-          [ -n "$GEN2" ] || GEN2="false"
+          [ -n "$GEN2" ] || GEN2="true"
           echo "ref=$REF" >> "$GITHUB_OUTPUT"
           echo "pciefix=$PCIEFIX" >> "$GITHUB_OUTPUT"
           echo "gen2=$GEN2" >> "$GITHUB_OUTPUT"
@@ -133,16 +133,22 @@ jobs:
         if: steps.target.outputs.pciefix == 'true'
         run: |
           cd build/zwrt
+          F=target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d847n.dts
           # Board DTS patch applies directly to upstream d847n DTS in ZWRT tree;
           # no kernel driver patch, no probe delay, no CONFIG_CMDLINE change.
-          git apply "${GITHUB_WORKSPACE}/zwrt/devices/d847n/patches/dts/243-dts-d847n-pcie-init-order.patch"
+          # Idempotent if upstream PR #674 is merged.
+          if grep -q 'pinctrl-0 = <&pcie0_pins &pcie1_pins>' "$F" && grep -q 'zte,pcie-retrain' "$F"; then
+            echo "=== upstream already includes PCIe pinctrl fix, skipping patch ==="
+          else
+            git apply "${GITHUB_WORKSPACE}/zwrt/devices/d847n/patches/dts/243-dts-d847n-pcie-init-order.patch"
+          fi
           echo "=== DTS diff ==="
-          git diff -- target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d847n.dts
+          git diff -- "$F"
           echo "=== status ==="
           git status --porcelain
 
-      - name: Opt-in Gen.2 test — raise max-link-speed to <2>
-        if: inputs.pcie_gen2 && steps.target.outputs.pciefix == 'true'
+      - name: Enable PCIe Gen.2 by default — raise max-link-speed to <2>
+        if: steps.target.outputs.gen2 == 'true' && steps.target.outputs.pciefix == 'true'
         run: |
           cd build/zwrt
           F=target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d847n.dts
@@ -201,7 +207,7 @@ jobs:
         id: customize
         env:
           PCIEFIX: ${{ steps.target.outputs.pciefix }}
-          PCIE_GEN2: ${{ inputs.pcie_gen2 }}
+          PCIE_GEN2: ${{ steps.target.outputs.gen2 }}
           ENABLE_OC: ${{ inputs.enable_zte_oc }}
         run: |
           cd build/zwrt
@@ -276,14 +282,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.version }}
-          name: SK-D847N-CM ${{ needs.build.outputs.pciefix == 'true' && '【MT7916 PCIe pinctrl 修复' || '【纯上游对照' }}${{ needs.build.outputs.gen2 == 'true' && ' + Gen.2 测试版】' || '】' }} ${{ steps.ver.outputs.version }}
+          name: SK-D847N-CM ${{ needs.build.outputs.pciefix == 'true' && '【MT7916 PCIe pinctrl 修复' || '【纯上游对照' }}${{ needs.build.outputs.gen2 == 'true' && ' + Gen.2 默认】' || ' + Gen.1】' }} ${{ steps.ver.outputs.version }}
           body: |
-            ## SK-D847N-CM 独立工作流构建（${{ needs.build.outputs.pciefix == 'true' && '含 MT7916 PCIe pinctrl 根因修复' || '纯上游对照，未应用 PCIe 修复' }}${{ needs.build.outputs.gen2 == 'true' && ' + PCIe Gen.2 测试版' || '' }}）
+            ## SK-D847N-CM 独立工作流构建（${{ needs.build.outputs.pciefix == 'true' && '含 MT7916 PCIe pinctrl 根因修复' || '纯上游对照，未应用 PCIe 修复' }}${{ needs.build.outputs.gen2 == 'true' && ' + PCIe Gen.2（默认）' || ' + PCIe Gen.1' }}）
             机型：`d847n`（SK-D847N-CM）；上游基线：`fxfall/ZWRT` @ `${{ needs.build.outputs.short }}`（完整 SHA 见 BASELINE.txt）。
             默认 LAN IP：`192.168.10.1/24`（来自 `files/d847n/99-zz-default-network`）。
 
-            ${{ needs.build.outputs.pciefix == 'true' && '**本机构建专用补丁**（仅一处 DTS 补丁 `zwrt/devices/d847n/patches/dts/243-dts-d847n-pcie-init-order.patch`）：给 `&pcie0` 设置默认 `pinctrl-0 = <&pcie0_pins &pcie1_pins>`，把 `p4-2..p4-5` 从 GPIO 复用切回 PCIe PERST# 硬件复用，内核 pinctrl 核心在 PCIe 驱动 probe 前自动生效，冷启/软重启均有效；默认保留两口 Gen.1 与 `pcie1` 的 `zte,pcie-retrain`。不改内核驱动、不改 `CONFIG_CMDLINE`、不改 U-Boot / `bootcmd`，保持原厂 `zxboot` 直启 `kernel1 #conf@133`。' || '本次关闭 PCIe 修复，用于 A/B 对照。' }}
-            ${{ needs.build.outputs.gen2 == 'true' && '**Gen.2 测试版**：额外把 `&pcie0`/`&pcie1` 的 `max-link-speed` 提到 `<2>`，用于实测双 HIF 在 5.0 GT/s 下的稳定性；默认定时构建与发布仍为 Gen.1 稳定版。' || '' }}
+            ${{ needs.build.outputs.pciefix == 'true' && '**本机构建专用补丁**（仅一处 DTS 补丁 `zwrt/devices/d847n/patches/dts/243-dts-d847n-pcie-init-order.patch`）：给 `&pcie0` 设置默认 `pinctrl-0 = <&pcie0_pins &pcie1_pins>`，把 `p4-2..p4-5` 从 GPIO 复用切回 PCIe PERST# 硬件复用，内核 pinctrl 核心在 PCIe 驱动 probe 前自动生效，冷启/软重启均有效；`pcie1` 保留 `zte,pcie-retrain`。不改内核驱动、不改 `CONFIG_CMDLINE`、不改 U-Boot / `bootcmd`，保持原厂 `zxboot` 直启 `kernel1 #conf@133`。' || '本次关闭 PCIe 修复，用于 A/B 对照。' }}
+            ${{ needs.build.outputs.gen2 == 'true' && '**Gen.2 默认启用**：把 `&pcie0`/`&pcie1` 的 `max-link-speed` 提到 `<2>`，两口均实测 5.0 GT/s Gen.2 x1、首启+软重启稳定；如需回退 Gen.1，手动触发时关闭 `pcie_gen2`。' || '**Gen.1 限速版**：两口 `max-link-speed = <1>`（2.5 GT/s）。' }}
 
             刷机：`tftpboot 0x88000000 sk-d847n-${{ steps.ver.outputs.version }}-initramfs.itb` →
             `bootm 0x88000000#conf@133`，进内存版后 `sysupgrade -n sk-d847n-${{ steps.ver.outputs.version }}-sysupgrade.bin`。

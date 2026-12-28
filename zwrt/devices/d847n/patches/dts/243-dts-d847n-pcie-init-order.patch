@@ -19,8 +19,10 @@ muxed pcie0 links too and Linux enumerates 14c3:790a + 14c3:7906 with both
 fix must live in Linux DTS rather than a one-off U-Boot mw.l.
 
 Apply both groups on &pcie0 via default state (disjoint pin sets, no strict
-pinctrl conflict; applied before pcie0 shared SerDes init). Keep Gen.1 cap
-and pcie1 zte,pcie-retrain for stability; drop the 5000 ms probe delay.
+pinctrl conflict; applied before pcie0 shared SerDes init). Keep the
+conservative Gen.1 cap for upstream and pcie1 zte,pcie-retrain for stability;
+the release workflow raises max-link-speed to <2> (Gen.2) by default after
+real-device validation. Drop the 5000 ms probe delay.
 
 --- a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d847n.dts
 +++ b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d847n.dts
