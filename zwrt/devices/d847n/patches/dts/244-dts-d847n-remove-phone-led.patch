@@ -1,0 +1,28 @@
+From: ZWRT Project <dev@zwrt.local>
+Subject: [PATCH] arm64: dts: zte: sk-d847n: drop non-existent led-phone1 node
+
+SK-D847N front panel has no phone LED. led-phone1 (gpio1.10) was copied as
+an unverified candidate from OEM leds_2 (vid=2) / SK-D849L; live panel
+checks on SK-D847N showed no physical phone lamp (only 849 series has one).
+Remove the node so the LED map matches the hardware and gpio1.10 is no
+longer claimed by leds-gpio.
+
+diff --git a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d847n.dts b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d847n.dts
+index 32fb09d..04e82d4 100644
+--- a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d847n.dts
++++ b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d847n.dts
+@@ -152,14 +152,6 @@
+ 			default-state = "off";
+ 		};
+ 
+-		/* Candidate: from OEM leds_2 (vid=2), physical lightpipe alignment pending visual verification */
+-		led-phone1 {
+-			function = "phone";
+-			color = <LED_COLOR_ID_GREEN>;
+-			gpios = <&gpio1 10 GPIO_ACTIVE_LOW>;
+-			default-state = "off";
+-		};
+-
+ 		/*
+ 		 * One LED per socket (verified on hardware): USB1 port (USB 3.0,
+ 		 * SuperSpeed on the &usb3 controller) drives gpio2.3, USB2 port

@@ -39,6 +39,7 @@ legacy/                          # 旧共享 build.yml / overlay.common / patche
 
 `build-d847n.yml` 默认只应用一处补丁，**不改内核驱动、不改 `CONFIG_CMDLINE`、不改 U-Boot / `bootcmd`**：
 - `zwrt/devices/d847n/patches/dts/243-dts-d847n-pcie-init-order.patch`：给 `&pcie0` 设置默认 `pinctrl-0 = <&pcie0_pins &pcie1_pins>`，同时在板级 DTS 覆写两组引脚只保留 `p4-2` / `p4-4`（`p4-3` = `gpio3.15` = `led-pon`、`p4-5` = `gpio4.1` = `led-wlan` 留给前面板灯，避免 `.strict = true` 下 `leds-gpio` 报 `-EINVAL` 整组失效），最终 `0x10e20010 = 0xa5`；`pcie1` 保留 `zte,pcie-retrain`。上游 `21bb959c1d`（跟进 #674 / #660）已采用同源修复，构建时自动跳过本补丁。
+- `zwrt/devices/d847n/patches/dts/244-dts-d847n-remove-phone-led.patch`（仅 d847n）：移除 847 面板并不存在的 `led-phone1` 候选节点（`gpio1.10`，从 OEM `leds_2`/849L 复制而来，实机无电话灯，849 系列有）；上游若删掉该节点则自动跳过。
 - **Gen.2 默认启用**：工作流在应用补丁后把两口 `max-link-speed` 提到 `<2>`（5.0 GT/s Gen.2 x1，首启+软重启实测稳定）；手动触发时关闭 `pcie_gen2` 可回退 Gen.1 限速，关闭 `pcie_init_order_fix` 可作纯上游 A/B 对照。
 
 `build-d849n.yml` 对硬件一致的 SK-D849N-CM 应用同源幂等补丁 `zwrt/devices/d849n/patches/243-dts-d849n-pcie-pinctrl.patch`，同样默认启用 Gen.2。

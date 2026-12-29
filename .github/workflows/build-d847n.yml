@@ -152,6 +152,21 @@ jobs:
           echo "=== status ==="
           git status --porcelain
 
+      - name: Remove non-existent phone LED from d847n DTS
+        if: steps.target.outputs.pciefix == 'true'
+        run: |
+          cd build/zwrt
+          F=target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d847n.dts
+          # SK-D847N has no phone lamp (849 series does); drop the unverified
+          # candidate node copied from OEM leds_2. Idempotent if upstream removes it.
+          if grep -q 'led-phone1' "$F"; then
+            git apply "${GITHUB_WORKSPACE}/zwrt/devices/d847n/patches/dts/244-dts-d847n-remove-phone-led.patch"
+            echo "=== phone LED removed ==="
+            git diff -- "$F"
+          else
+            echo "=== phone LED already absent, skipping ==="
+          fi
+
       - name: Enable PCIe Gen.2 by default — raise max-link-speed to <2>
         if: steps.target.outputs.gen2 == 'true' && steps.target.outputs.pciefix == 'true'
         run: |
@@ -293,7 +308,7 @@ jobs:
             机型：`d847n`（SK-D847N-CM）；上游基线：`fxfall/ZWRT` @ `${{ needs.build.outputs.short }}`（完整 SHA 见 BASELINE.txt）。
             默认 LAN IP：`192.168.10.1/24`（来自 `files/d847n/99-zz-default-network`）。
 
-            ${{ needs.build.outputs.pciefix == 'true' && '**PCIe pinctrl 修复**（上游 #674 + `21bb959c1d` 已合入，本地补丁 `zwrt/devices/d847n/patches/dts/243-dts-d847n-pcie-init-order.patch` 同源且幂等跳过）：给 `&pcie0` 设置默认 `pinctrl-0 = <&pcie0_pins &pcie1_pins>`，并覆写两组引脚只保留 `p4-2` / `p4-4` 给 PCIe，释放 `p4-3`（`led-pon`）与 `p4-5`（`led-wlan`）给前面板 GPIO LED，最终 `0x10e20010 = 0xa5`；内核 pinctrl 核心在 PCIe 驱动 probe 前生效，冷启/软重启均有效，`pcie1` 保留 `zte,pcie-retrain`。不改内核驱动、不改 `CONFIG_CMDLINE`、不改 U-Boot / `bootcmd`，保持原厂 `zxboot` 直启 `kernel1 #conf@133`。' || '本次关闭 PCIe 修复，用于 A/B 对照。' }}
+            ${{ needs.build.outputs.pciefix == 'true' && '**PCIe pinctrl 修复**（上游 #674 + `21bb959c1d` 已合入，本地补丁 `zwrt/devices/d847n/patches/dts/243-dts-d847n-pcie-init-order.patch` 同源且幂等跳过）：给 `&pcie0` 设置默认 `pinctrl-0 = <&pcie0_pins &pcie1_pins>`，并覆写两组引脚只保留 `p4-2` / `p4-4` 给 PCIe，释放 `p4-3`（`led-pon`）与 `p4-5`（`led-wlan`）给前面板 GPIO LED，最终 `0x10e20010 = 0xa5`；内核 pinctrl 核心在 PCIe 驱动 probe 前生效，冷启/软重启均有效，`pcie1` 保留 `zte,pcie-retrain`。不改内核驱动、不改 `CONFIG_CMDLINE`、不改 U-Boot / `bootcmd`，保持原厂 `zxboot` 直启 `kernel1 #conf@133`。同时移除 847 面板并不存在的 `led-phone1` 候选节点（`gpio1.10`，`244-dts-d847n-remove-phone-led.patch`），849 系列仍保留电话灯。' || '本次关闭 PCIe 修复，用于 A/B 对照。' }}
             ${{ needs.build.outputs.gen2 == 'true' && '**Gen.2 默认启用**：把 `&pcie0`/`&pcie1` 的 `max-link-speed` 提到 `<2>`，两口均实测 5.0 GT/s Gen.2 x1、首启+软重启稳定；如需回退 Gen.1，手动触发时关闭 `pcie_gen2`。' || '**Gen.1 限速版**：两口 `max-link-speed = <1>`（2.5 GT/s）。' }}
             ${{ needs.build.outputs.oc == 'true' && '**NPU 超频默认启用**：内置上游 `luci-app-zte-oc`（保持上游默认配置，可在 LuCI「系统」菜单调节）；如需不含超频，手动触发时关闭 `enable_zte_oc`。' || '本次未内置 `luci-app-zte-oc`（关闭 NPU 超频）。' }}
 
