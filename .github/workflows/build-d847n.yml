@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       zwrt_ref:
-        description: '上游 ZWRT 基线（默认 latest=next 最新；也可填 64bd7612a1 等已验证 commit）'
+        description: '上游 ZWRT 基线（默认 latest=master 最新；也可填 64bd7612a1 等已验证 commit）'
         required: false
         default: 'latest'
         type: string
