@@ -6,7 +6,7 @@
 # and concatenated into one 196M UBI; kernel1 32M @ 0x2200000 pure-FIT conf@133;
 # others/tags/usercfg/middleware/wlan preserved read-only for calibration).
 # Stock zxboot boots #conf@133 directly with no bootcmd modification.
-# Wi-Fi uses next-branch native mt76 + WOE (zfp-woe-mtk) 0-CPU offload.
+# Wi-Fi uses upstream native mt76 + WOE (zfp-woe-mtk) 0-CPU offload.
 # Per-unit MT7916 calibration is extracted from read-only "wlan" partition by
 # the board's own 11-mt7916-caldata hotplug (NOT zte-wlan-caldata).
 

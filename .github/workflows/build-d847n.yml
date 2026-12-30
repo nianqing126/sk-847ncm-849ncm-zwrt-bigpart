@@ -6,7 +6,7 @@ name: Build SK-D847N-CM ZWRT (196M bigpart, MT7916 PCIe pinctrl fix)
 #   - own patches: zwrt/devices/d847n/patches/
 #   - no reference to d849n, no shared mutable build inputs
 #
-# Build = upstream fxfall/ZWRT (origin/next or chosen ref) + default IP +
+# Build = upstream fxfall/ZWRT (origin/master or chosen ref) + default IP +
 # build date/time + 5 built-in apps + (opt-in, default ON) DTS pinctrl fix
 # for the OEM zxboot boot path + PCIe Gen.2 enabled by default (opt-out) +
 # NPU/CCI/NPPT overclocking (luci-app-zte-oc) enabled by default (opt-out).
@@ -124,8 +124,8 @@ jobs:
           mkdir -p build/zwrt
           if [ -d /tmp/zwrt-cache-preserve/dl ]; then mv /tmp/zwrt-cache-preserve/dl build/zwrt/dl; fi
           if [ -d /tmp/zwrt-cache-preserve/.ccache ]; then mv /tmp/zwrt-cache-preserve/.ccache build/zwrt/.ccache; fi
-          if [ "$ZWRT_REF" = "latest" ] || [ "$ZWRT_REF" = "next" ]; then
-            git -C build/zwrt checkout -f origin/next
+          if [ "$ZWRT_REF" = "latest" ] || [ "$ZWRT_REF" = "next" ] || [ "$ZWRT_REF" = "master" ]; then
+            git -C build/zwrt checkout -f origin/master
           elif [ -n "$ZWRT_REF" ]; then
             git -C build/zwrt checkout -f "$ZWRT_REF"
           fi

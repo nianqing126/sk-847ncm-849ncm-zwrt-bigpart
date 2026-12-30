@@ -46,7 +46,7 @@
 	reserved-memory {
 		/*
 		 * 32 MiB Wi-Fi WOE hardware offload buffer @ 0x93000000.
-		 * Required by next-branch zfp-woe-mtk 0-CPU offload for MT7916.
+		 * Required by upstream zfp-woe-mtk 0-CPU offload for MT7916.
 		 * se_ddr_reserved @ 0x91000000 stays inherited from dtsi.
 		 */
 		woe_ddr_reserved: buffer@93000000 {
@@ -179,7 +179,7 @@
 		};
 	};
 
-	/* PCIe controllers + MSI are provided by next dtsi (zx279133.dtsi);
+	/* PCIe controllers + MSI are provided by master dtsi (zx279133.dtsi);
 	 * board pinctrl pins remain in &pinctrl. Enabled via &pcie0/&pcie1/
 	 * &msi0/&msi1/&woe references appended at end of file. */
 };

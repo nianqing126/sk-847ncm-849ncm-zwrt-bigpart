@@ -1,7 +1,7 @@
 name: Build SK-D847N / SK-D849N-CM ZWRT (pure upstream + default IP + built-in apps)
 
 # Pure upstream ZWRT build with the absolute minimum customization:
-#   1. clone fxfall/ZWRT at the requested baseline (default: latest 'next' HEAD)
+#   1. clone fxfall/ZWRT at the requested baseline (default: latest 'master' HEAD)
 #      No patches / no custom PCIe driver / no custom caldata / no WOE override /
 #      no dual-core tuning — Wi-Fi acceleration (WOE 0-CPU offload + HW BA Reorder)
 #      follows upstream's 200-zte-mt7915-woe-0cpu-offload.patch verbatim.
@@ -129,8 +129,8 @@ jobs:
         run: |
           mkdir -p build
           git clone https://github.com/fxfall/ZWRT.git build/zwrt
-          if [ "$ZWRT_REF" = "latest" ] || [ "$ZWRT_REF" = "next" ]; then
-            git -C build/zwrt checkout -f origin/next
+          if [ "$ZWRT_REF" = "latest" ] || [ "$ZWRT_REF" = "next" ] || [ "$ZWRT_REF" = "master" ]; then
+            git -C build/zwrt checkout -f origin/master
           elif [ -n "$ZWRT_REF" ]; then
             git -C build/zwrt checkout -f "$ZWRT_REF"
           fi

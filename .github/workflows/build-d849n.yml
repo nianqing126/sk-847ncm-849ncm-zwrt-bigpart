@@ -123,8 +123,8 @@ jobs:
           mkdir -p build/zwrt
           if [ -d /tmp/zwrt-cache-preserve/dl ]; then mv /tmp/zwrt-cache-preserve/dl build/zwrt/dl; fi
           if [ -d /tmp/zwrt-cache-preserve/.ccache ]; then mv /tmp/zwrt-cache-preserve/.ccache build/zwrt/.ccache; fi
-          if [ "$ZWRT_REF" = "latest" ] || [ "$ZWRT_REF" = "next" ]; then
-            git -C build/zwrt checkout -f origin/next
+          if [ "$ZWRT_REF" = "latest" ] || [ "$ZWRT_REF" = "next" ] || [ "$ZWRT_REF" = "master" ]; then
+            git -C build/zwrt checkout -f origin/master
           elif [ -n "$ZWRT_REF" ]; then
             git -C build/zwrt checkout -f "$ZWRT_REF"
           fi
