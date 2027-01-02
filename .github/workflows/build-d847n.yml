@@ -12,8 +12,8 @@ name: Build SK-D847N-CM ZWRT (196M bigpart, MT7916 PCIe pinctrl fix)
 # NPU/CCI/NPPT overclocking (luci-app-zte-oc) enabled by default (opt-out).
 
 on:
-  schedule:
-    - cron: '0 20 * * *'   # 北京 04:00 → SK-D847N-CM
+# [PAUSED 2027-01-02]   schedule:
+#     - cron: '0 20 * * *'   # 北京 04:00 → SK-D847N-CM
   workflow_dispatch:
     inputs:
       zwrt_ref:
