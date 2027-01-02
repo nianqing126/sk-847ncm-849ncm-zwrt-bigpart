@@ -15,8 +15,8 @@ name: Build SK-D849N-CM ZWRT (196M bigpart, PCIe pinctrl fix)
 # (luci-app-zte-oc) is enabled by default (opt-out).
 
 on:
-  schedule:
-    - cron: '0 21 * * *'   # 北京 05:00 → SK-D849N-CM
+# [PAUSED 2027-01-02]   schedule:
+#     - cron: '0 21 * * *'   # 北京 05:00 → SK-D849N-CM
   workflow_dispatch:
     inputs:
       zwrt_ref:
